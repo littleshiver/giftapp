@@ -1,6 +1,5 @@
 import { t } from "../utils/format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { ChevronDown, ChevronRight, Heart, SlidersHorizontal, UsersRound, X } from "lucide-react";
 import type { Idea } from "../domain/models";
 import { PersonAvatar, Product, Title } from "../components/UI";
@@ -9,8 +8,8 @@ import { Gift as GiftIcon } from "lucide-react";
 import { Button, Sheet } from "../components/Primitives";
 import { WAVE_SHAPE_PATH } from "../components/WaveShape";
 import { useApp } from "../state/AppState";
-import { uid, currencyCode } from "../utils/format";
-import { discoverySuggestions, ideaFromDiscovery } from "../domain/discovery";
+import { uid, currencyCode, priceText } from "../utils/format";
+import { discoverySuggestions, ideaFromDiscovery, suggestionFits, suggestionName, suggestionPrice } from "../domain/discovery";
 import type { Audience, Category, Relationship } from "../domain/discovery";
 
 type Budget = "under1000" | "mid" | "over2000";
@@ -22,22 +21,26 @@ type DiscoveryFilters = {
 };
 const suggestions = discoverySuggestions;
 const initialFilters: DiscoveryFilters = { audience: "", relationship: "", category: "", budget: "" };
-const audienceLabels: Record<Audience, string> = { adult: "Adult", child: "Child" };
-const relationshipLabels: Record<Relationship, string> = {
-  close: "Close person", friend: "Friend", colleague: "Colleague", acquaintance: "Acquaintance",
-};
-const categoryLabels: Record<Category, string> = { home: "Home & living", books: "Books & art" };
-const budgetLabels: Record<Budget, string> = {
-  under1000: "Under 1,000", mid: "1,000–2,000", over2000: "Over 2,000",
-};
+const filterLabels = () => ({
+  audience: { adult: t("Adult", "Взрослый"), child: t("Child", "Ребёнок") } as Record<Audience, string>,
+  relationship: {
+    close: t("Close person", "Близкий человек"), friend: t("Friend", "Друг"),
+    colleague: t("Colleague", "Коллега"), acquaintance: t("Acquaintance", "Знакомый"),
+  } as Record<Relationship, string>,
+  category: { home: t("Home & living", "Дом и уют"), books: t("Books & art", "Книги и искусство") } as Record<Category, string>,
+  budget: {
+    under1000: t("Under 1,000", "До 1 000"), mid: t("1,000–2,000", "1 000–2 000"), over2000: t("Over 2,000", "Больше 2 000"),
+  } as Record<Budget, string>,
+});
 const matchesBudget = (price: number, budget: Budget) =>
   budget === "under1000" ? price < 1000 :
     budget === "mid" ? price >= 1000 && price <= 2000 : price > 2000;
 
 export function Ideas() {
-  const { data, commit, notify, ui, setUi, openEditor, openGiftPreview, tour, updateTour, budgetsEnabled } = useApp();
-  const navigate = useNavigate();
-  const tab = ui.ideasTab;
+  const { data, commit, getData, notify, ui, setUi, openGiftFlow, openGiftPreview, budgetsEnabled, discoverEnabled } = useApp();
+  const { audience: audienceLabels, relationship: relationshipLabels, category: categoryLabels, budget: budgetLabels } = filterLabels();
+  // Without the feed this page is simply the list of saved ideas.
+  const tab = discoverEnabled ? ui.ideasTab : "saved";
   const [filters, setFilters] = useState<DiscoveryFilters>(initialFilters);
   const [draftFilters, setDraftFilters] = useState<DiscoveryFilters>(initialFilters);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -98,15 +101,17 @@ export function Ideas() {
   const dismissSuggestion = (id: string) => {
     if (data.skipped.includes(id)) return;
     if (commit({ ...data, skipped: [...data.skipped, id] })) {
-      notify("Not for you — we'll remember", "info");
+      notify(t("Skipped", "Пропустили"), "info", { action: { label: t("Bring back", "Вернуть"), onClick: () => {
+        const latest = getData();
+        commit({ ...latest, skipped: latest.skipped.filter((item) => item !== id) });
+      } } });
     } else {
-      notify("Couldn't skip idea", "error");
+      notify(t("Couldn't skip idea", "Не удалось пропустить"), "error");
     }
   };
   const reactToIdea = (direction: "left" | "right") => {
     if (!suggestion || exiting) return;
     const id = suggestion.id;
-    if (direction === "right" && tour?.step === "discover-right") updateTour({ step: "discover-recipient" });
     dragStart.current = null;
     setExiting(direction);
     setDragX((direction === "right" ? 1 : -1) * Math.max(520, window.innerWidth + 90));
@@ -115,10 +120,7 @@ export function Ideas() {
       setExiting(null);
       setDragX(0);
       if (direction === "right") setLikedId(id);
-      else {
-        dismissSuggestion(id);
-        if (tour?.step === "discover") updateTour({ step: "discover-right" });
-      }
+      else dismissSuggestion(id);
     }, 280);
   };
   const releaseDrag = () => {
@@ -132,19 +134,15 @@ export function Ideas() {
       setLikedId(null);
       return;
     }
-    const idea: Idea = ideaFromDiscovery(currencyCode === "RUB" ? liked : {...liked, price:0}, personId, uid());
+    const idea: Idea = ideaFromDiscovery(liked, personId, uid());
     if (commit({ ...data, ideas: [...data.ideas, idea] })) {
       setLikedId(null);
-      notify("Saved to ideas", "success");
-      if (tour?.step === "discover-recipient" || tour?.step === "discover-right" || tour?.step === "discover") {
-        const occasion = data.events.find(event => event.id === tour.eventId) ||
-          data.events.find(event => event.kind === "birthday" && event.people[0] === personId);
-        updateTour({ step: "calendar", ideaId: idea.id, eventId: occasion?.id });
-        if (occasion) setUi({ month: occasion.date, selected: occasion.date, mode: "calendar" });
-        navigate("/events");
-      }
+      notify(t("Saved to ideas", "Сохранили в идеи"), "success", { action: { label: t("Undo", "Отменить"), onClick: () => {
+        const latest = getData();
+        commit({ ...latest, ideas: latest.ideas.filter((item) => item.id !== idea.id) });
+      } } });
     } else {
-      notify("Couldn't save this idea", "error");
+      notify(t("Couldn't save this idea", "Не удалось сохранить идею"), "error");
     }
   };
   const openFilters = () => {
@@ -158,56 +156,56 @@ export function Ideas() {
 
   return (
     <div className="ideas-page">
-      <Title name={t("Ideas","Идеи")} />
-      <div className="pill-tabs ideas-mode-tabs" role="group" aria-label="Ideas views">
+      <Title name={discoverEnabled ? t("Ideas","Идеи") : t("Saved ideas","Сохранённые идеи")} back={discoverEnabled ? undefined : "/"} />
+      {discoverEnabled && <div className="pill-tabs ideas-mode-tabs" role="group" aria-label={t("Ideas views","Разделы идей")}>
         <button type="button" className={`pill-tab ${tab === "discover" ? "is-active" : ""}`}
           aria-pressed={tab === "discover"} onClick={() => setUi({ ideasTab: "discover" })}>
-          Discover
+          {t("Discover","Подборка")}
         </button>
         <button type="button" className={`pill-tab ${tab === "saved" ? "is-active" : ""}`}
           aria-pressed={tab === "saved"} onClick={() => setUi({ ideasTab: "saved" })}>
-          Saved
+          {t("Saved","Сохранённые")}
         </button>
-      </div>
+      </div>}
 
       {tab === "discover" ? (
-        <section className="ideas-discover" aria-label="Discover gift ideas">
+        <section className="ideas-discover" aria-label={t("Discover gift ideas","Подборка идей")}>
           <div className="ideas-filter-toolbar">
             <button className="ideas-filters-button" type="button" onClick={openFilters}>
               <SlidersHorizontal size={17} aria-hidden="true" />
-              Filters
+              {t("Filters","Фильтры")}
               {activeFilterCount > 0 && (
-                <span className="ideas-filter-count" aria-label="Filters active">
+                <span className="ideas-filter-count" aria-label={t("Filters active","Активных фильтров")}>
                   {activeFilterCount}
                 </span>
               )}
             </button>
             {activeFilterCount > 0 && (
-              <div className="ideas-active-filters" aria-label="Active filters">
+              <div className="ideas-active-filters" aria-label={t("Active filters","Активные фильтры")}>
                 {filters.audience && (
                   <button type="button" className="ideas-filter-chip"
-                    aria-label={`Remove ${audienceLabels[filters.audience]} filter`}
+                    aria-label={t(`Remove ${audienceLabels[filters.audience]} filter`,`Убрать фильтр: ${audienceLabels[filters.audience]}`)}
                     onClick={() => setFilters(current => ({ ...current, audience: "" }))}>
                     {audienceLabels[filters.audience]} <X size={13} aria-hidden="true" />
                   </button>
                 )}
                 {filters.relationship && (
                   <button type="button" className="ideas-filter-chip"
-                    aria-label={`Remove ${relationshipLabels[filters.relationship]} filter`}
+                    aria-label={t(`Remove ${relationshipLabels[filters.relationship]} filter`,`Убрать фильтр: ${relationshipLabels[filters.relationship]}`)}
                     onClick={() => setFilters(current => ({ ...current, relationship: "" }))}>
                     {relationshipLabels[filters.relationship]} <X size={13} aria-hidden="true" />
                   </button>
                 )}
                 {filters.category && (
                   <button type="button" className="ideas-filter-chip"
-                    aria-label={`Remove ${categoryLabels[filters.category]} filter`}
+                    aria-label={t(`Remove ${categoryLabels[filters.category]} filter`,`Убрать фильтр: ${categoryLabels[filters.category]}`)}
                     onClick={() => setFilters(current => ({ ...current, category: "" }))}>
                     {categoryLabels[filters.category]} <X size={13} aria-hidden="true" />
                   </button>
                 )}
                 {showBudgetFilter && filters.budget && (
                   <button type="button" className="ideas-filter-chip"
-                    aria-label={`Remove ${budgetLabels[filters.budget]} filter`}
+                    aria-label={t(`Remove ${budgetLabels[filters.budget]} filter`,`Убрать фильтр: ${budgetLabels[filters.budget]}`)}
                     onClick={() => setFilters(current => ({ ...current, budget: "" }))}>
                     {budgetLabels[filters.budget]} <X size={13} aria-hidden="true" />
                   </button>
@@ -256,7 +254,7 @@ export function Ideas() {
                 onPointerUp={releaseDrag}
                 onPointerCancel={() => { dragStart.current = null; setDragX(0); }}>
                 <div className="ideas-discovery-visual">
-                  <img className="ideas-discovery-photo" src={suggestion.image} alt={suggestion.name} draggable={false}/>
+                  <img className="ideas-discovery-photo" src={suggestion.image} alt={suggestionName(suggestion)} draggable={false}/>
                   <div className={`ideas-swipe-overlay ${dragX >= 0 ? "positive" : "negative"}`}
                     style={{ opacity: Math.min(0.85, Math.abs(dragX) / 150) }} aria-hidden="true">
                     {dragX >= 0 ? <Heart size={65} strokeWidth={2.2} fill="currentColor"/> :
@@ -264,17 +262,18 @@ export function Ideas() {
                   </div>
                 </div>
                 <div className="ideas-discovery-caption">
-                  <h2>{suggestion.name}</h2>
+                  <h2>{suggestionName(suggestion)}</h2>
+                  <p><strong>{priceText(suggestionPrice(suggestion))}</strong> · {suggestionFits(suggestion)}</p>
                 </div>
               </article>
-              <div className="ideas-reactions" role="group" aria-label="React to gift idea">
+              <div className="ideas-reactions" role="group" aria-label={t("React to gift idea","Нравится или нет")}>
                 <button type="button" className="ideas-reaction ideas-dislike"
-                  aria-label="Dislike idea" title="Skip this idea" disabled={isAnimating}
+                  aria-label={t("Dislike idea","Пропустить идею")} disabled={isAnimating}
                   onClick={() => reactToIdea("left")}>
                   <X size={27} strokeWidth={2.6} aria-hidden="true"/>
                 </button>
                 <button type="button" className="ideas-reaction ideas-like"
-                  aria-label="Like idea" title="Save this idea" disabled={isAnimating}
+                  aria-label={t("Like idea","Сохранить идею")} disabled={isAnimating}
                   onClick={() => reactToIdea("right")}>
                   <Heart size={27} strokeWidth={1.8} fill="currentColor" aria-hidden="true"/>
                 </button>
@@ -291,19 +290,19 @@ export function Ideas() {
                   onClick={() => {
                     if (commit({ ...data, skipped: data.skipped.filter(id =>
                       !suggestions.some(suggestion => suggestion.id === id)) })) {
-                      notify("Skipped ideas are back in Discover");
+                      notify(t("Skipped ideas are back","Пропущенные идеи вернулись"));
                     }
                   }}>
-                  Review skipped ideas
+                  {t("Review skipped ideas","Вернуть пропущенные")}
                 </button>
               )}
             </div>
           )}
         </section>
       ) : (
-        <section className="ideas-saved" aria-label="Saved gift ideas">
-          <div className="filter-row ideas-people-filters" aria-label="Filter ideas by person">
-            {[{ id: "all", name: "All" }, { id: "anyone", name: "Anyone" },
+        <section className="ideas-saved" aria-label={t("Saved gift ideas","Сохранённые идеи")}>
+          <div className="filter-row ideas-people-filters" aria-label={t("Filter ideas by person","Фильтр по людям")}>
+            {[{ id: "all", name: t("All","Все") }, { id: "anyone", name: t("Anyone","Для кого угодно") },
               ...data.people].map(person => (
               <button key={person.id} data-ph="ideas-filter-person" type="button"
                 className={`filter-pill ${savedPerson === person.id ? "active" : ""}`}
@@ -323,11 +322,10 @@ export function Ideas() {
           ) : (
             <EmptyState Icon={GiftIcon}
               title={savedPerson!=="all"&&data.ideas.length?t("No matches for this person","Для этого человека идей нет"):t("No saved ideas yet","Пока нет сохранённых идей")}
-              description={t("Find inspiration in Discover or add an idea of your own.","Посмотрите Discover или добавьте свою идею.")}
+              description={t("Save a gift without an event, and it will wait here.","Сохраните подарок без события, и он будет ждать здесь.")}
               action={savedPerson!=="all"&&data.ideas.length
                 ? {label:t("Show all ideas","Все идеи"),onClick:()=>setUi({filterPerson:"all"})}
-                : {label:t("Explore ideas","Посмотреть идеи"),onClick:()=>setUi({ideasTab:"discover"})}}
-              secondaryAction={{label:t("Add my own","Добавить свою"),onClick:()=>openEditor({type:"idea"})}}/>
+                : {label:t("Add an idea","Добавить идею"),onClick:()=>openGiftFlow({personId:""})}}/>
           )}
         </section>
       )}
@@ -340,9 +338,9 @@ export function Ideas() {
               <span className="ideas-filter-select-wrap">
                 <select aria-label={t("Age","Возраст")} value={draftFilters.audience}
                   onChange={e => setDraftFilters(current => ({ ...current, audience: e.target.value as Audience | "" }))}>
-                  <option value="">Any age</option>
-                  <option value="adult">Adult</option>
-                  <option value="child">Child</option>
+                  <option value="">{t("Any age","Любой возраст")}</option>
+                  <option value="adult">{audienceLabels.adult}</option>
+                  <option value="child">{audienceLabels.child}</option>
                 </select>
                 <ChevronDown size={18} aria-hidden="true"/>
               </span>
@@ -353,10 +351,10 @@ export function Ideas() {
                 <select aria-label={t("Relationship","Кем приходится")} value={draftFilters.relationship}
                   onChange={e => setDraftFilters(current => ({ ...current, relationship: e.target.value as Relationship | "" }))}>
                   <option value="">{t("Anyone","Для кого угодно")}</option>
-                  <option value="close">Close person</option>
-                  <option value="friend">Friend</option>
-                  <option value="colleague">Colleague</option>
-                  <option value="acquaintance">Acquaintance</option>
+                  <option value="close">{relationshipLabels.close}</option>
+                  <option value="friend">{relationshipLabels.friend}</option>
+                  <option value="colleague">{relationshipLabels.colleague}</option>
+                  <option value="acquaintance">{relationshipLabels.acquaintance}</option>
                 </select>
                 <ChevronDown size={18} aria-hidden="true"/>
               </span>
@@ -367,8 +365,8 @@ export function Ideas() {
                 <select aria-label={t("Category","Категория")} value={draftFilters.category}
                   onChange={e => setDraftFilters(current => ({ ...current, category: e.target.value as Category | "" }))}>
                   <option value="">{t("Any category","Любая категория")}</option>
-                  <option value="home">Home &amp; living</option>
-                  <option value="books">Books &amp; art</option>
+                  <option value="home">{categoryLabels.home}</option>
+                  <option value="books">{categoryLabels.books}</option>
                 </select>
                 <ChevronDown size={18} aria-hidden="true"/>
               </span>
@@ -379,9 +377,9 @@ export function Ideas() {
                 <select aria-label={t("Budget","Бюджет")} value={draftFilters.budget}
                   onChange={e => setDraftFilters(current => ({ ...current, budget: e.target.value as Budget | "" }))}>
                   <option value="">{t("Any budget","Любой бюджет")}</option>
-                  <option value="under1000">Under 1,000</option>
-                  <option value="mid">1,000–2,000</option>
-                  <option value="over2000">Over 2,000</option>
+                  <option value="under1000">{budgetLabels.under1000}</option>
+                  <option value="mid">{budgetLabels.mid}</option>
+                  <option value="over2000">{budgetLabels.over2000}</option>
                 </select>
                 <ChevronDown size={18} aria-hidden="true"/>
               </span>
@@ -399,11 +397,7 @@ export function Ideas() {
       )}
 
       {liked && (
-        <Sheet title="Save this idea for who?" onClose={() => {
-          setLikedId(null);
-          if (tour?.step === "discover-recipient") updateTour({ step: "discover-right" });
-        }}>
-          {tour?.step === "discover-recipient" && <p className="tour-recipient-note">Great! Now choose who to save this idea for. You can choose Anyone, too.</p>}
+        <Sheet title={t("Save this idea for who?","Для кого эта идея?")} onClose={() => setLikedId(null)}>
           <div className="ideas-recipient-sheet">
             <button type="button" className="ideas-recipient-option ideas-recipient-anyone"
               onClick={() => saveFor("")}>
@@ -411,7 +405,7 @@ export function Ideas() {
                 <UsersRound size={21} aria-hidden="true"/>
               </span>
               <span className="ideas-recipient-text"><strong>{t("Anyone","Для кого угодно")}</strong>
-                <small>A universal idea</small></span>
+                <small>{t("A universal idea","Универсальная идея")}</small></span>
               <ChevronRight size={19} className="ideas-recipient-chevron" aria-hidden="true"/>
             </button>
             {data.people.map(person => (

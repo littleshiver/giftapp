@@ -64,7 +64,7 @@ export function AccountProfile() {
     if(testing)return;
     setBusy(true);setError("");
     try{await signOutUser();navigate("/welcome",{replace:true});}
-    catch(err){setError(authErrorMessage(err)||"Could not sign out.");}
+    catch(err){setError(authErrorMessage(err)||t("Could not sign out.","Не удалось выйти."));}
     finally{setBusy(false);}
   };
   return <div className="settings-page settings-subpage">
@@ -72,7 +72,7 @@ export function AccountProfile() {
     <PreviewBanner />
     <div className="settings-profile-card settings-profile-static">
       <span className="settings-account-avatar"><UserRound size={25}/></span>
-      <span className="settings-profile-copy"><strong>{titleName}</strong><small>{user?.email||"Preview account"}</small></span>
+      <span className="settings-profile-copy"><strong>{titleName}</strong><small>{user?.email||t("Preview account","Пробный аккаунт")}</small></span>
     </div>
     <SettingsGroup title={t("PERSONAL DETAILS","ЛИЧНЫЕ ДАННЫЕ")}>
       <SettingsRow icon={UserRound} title={t("Name","Имя")} value={titleName} onClick={()=>begin("name")}/>

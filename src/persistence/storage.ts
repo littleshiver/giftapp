@@ -1,3 +1,4 @@
+import { t } from "../utils/format";
 import type { AppData } from "../domain/models";
 import { initialData } from "../domain/initial";
 import { decodeData } from "./upgrade";
@@ -24,7 +25,7 @@ export function load() {
     return {
       data: initialData(),
       warning:
-        "Stored data could not be read. It has not been overwritten. Import a valid backup in Settings to recover.",
+        t("Stored data could not be read. It has not been overwritten.", "Не удалось прочитать сохранённые данные. Мы ничего не перезаписали."),
       blocked: true,
       upgraded: false,
     };

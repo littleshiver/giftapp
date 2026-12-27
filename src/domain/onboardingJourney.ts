@@ -1,13 +1,13 @@
 import type { AppData, Event, Gift, Idea, Person } from "./models";
 import type { DiscoverySuggestion } from "./discoveryTypes";
 import { ideaFromDiscovery } from "./discoveryTypes";
-import { nextBirthdayDate } from "./birthdays";
-import { uid } from "../utils/format";
+import { birthdayTitle, nextBirthdayDate } from "./birthdays";
+import { resolveLanguage, t, uid } from "../utils/format";
 
 export function addFirstPerson(data: AppData, nameInput: string, monthDay: string):
   { data: AppData; person: Person; event: Event } {
   const name = nameInput.trim();
-  if (!name) throw Error("Add a name to continue.");
+  if (!name) throw Error(t("Add a name to continue.", "Напишите имя."));
   const date = nextBirthdayDate(monthDay);
   if (!date) throw Error("Choose a valid birthday month and day.");
   // Safe for revisiting a guided flow: reuse an exact existing person.
@@ -18,7 +18,7 @@ export function addFirstPerson(data: AppData, nameInput: string, monthDay: strin
   };
   const event: Event = data.events.find(e => e.kind === "birthday" && e.people.length === 1 &&
     e.people[0] === person.id && e.date === date) || {
-    id: uid(), name: `${person.name}'s birthday`,
+    id: uid(), name: birthdayTitle(person.name, resolveLanguage(data.settings)),
     kind: "birthday", birthdayPersonId: person.id, date,
     people: [person.id], budgets: { [person.id]: 0 }, enabled: true,
   };

@@ -46,7 +46,7 @@
   --reaction-neutral-overlay: rgba(80, 91, 102, .8);
   /* Bottom-nav clearance + 12px gap, shared by every transient toast. */
   --app-nav-clearance: 84px;
-  --toast-nav-gap: 12px;
+  --toast-nav-gap: 8px;
   --toast-success-bg: #e4f2e8;
   --toast-success-ink: #28714d;
   --toast-error-bg: #fce8eb;

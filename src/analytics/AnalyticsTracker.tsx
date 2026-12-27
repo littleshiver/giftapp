@@ -9,15 +9,15 @@ import {
   setConsent,
   subscribeConsent,
 } from "./analytics";
+import { t } from "../utils/format";
 
 export const useAnalyticsConsent = () =>
   useSyncExternalStore(subscribeConsent, getConsent, () => null);
 
-/** Sends hash-route pageviews, keeps the Firebase uid in sync, asks for consent. */
+/** Sends hash-route pageviews and keeps the Firebase uid in sync. */
 export function AnalyticsTracker() {
   const location = useLocation(),
-    auth = useAuth(),
-    consent = useAnalyticsConsent();
+    auth = useAuth();
   useEffect(() => {
     capturePageview(location.pathname);
   }, [location.pathname]);
@@ -25,19 +25,23 @@ export function AnalyticsTracker() {
     if (auth.status === "signed-in") setAnalyticsUser(auth.user?.uid ?? null);
     else if (auth.status === "guest") setAnalyticsUser(null);
   }, [auth.status, auth.user?.uid]);
+  return null;
+}
+
+/** A thin bar above the navigation. Nothing is collected until "Allow". */
+export function ConsentBanner() {
+  const consent = useAnalyticsConsent();
   if (!analyticsAvailable || consent !== null) return null;
   return (
-    <div className="consent-banner" role="dialog" aria-label="Analytics consent">
-      <p>
-        Help us improve Givvy? We'd like to collect anonymous usage stats, like
-        which buttons get tapped. Names, dates and notes are never recorded.
-      </p>
+    <div className="consent-banner" role="region" aria-label={t("Analytics consent", "Согласие на статистику")}>
+      <p>{t("Share anonymous usage stats? Names, dates and notes are never recorded.",
+        "Поделиться анонимной статистикой? Имена, даты и заметки мы не записываем.")}</p>
       <div className="consent-actions">
         <button data-ph="consent-deny" type="button" className="button-secondary" onClick={() => setConsent("denied")}>
-          No thanks
+          {t("No", "Нет")}
         </button>
         <button data-ph="consent-allow" type="button" className="button-primary" onClick={() => setConsent("granted")}>
-          Allow
+          {t("Allow", "Разрешить")}
         </button>
       </div>
     </div>

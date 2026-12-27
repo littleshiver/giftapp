@@ -23,6 +23,8 @@ export interface Event {
   enabled: boolean;
   image?: string;
   reminderDays?: ReminderDays;
+  /** Set for events created from Settings → Holidays, so the switch finds them. */
+  holidayKey?: string;
   demo?: boolean;
   [key: string]: unknown;
 }
@@ -61,6 +63,10 @@ export interface Settings {
   onboardingComplete?: boolean;
   christmas?: boolean;
   hanukkah?: boolean;
+  /** One reminder rule for every event; 7 days unless changed. */
+  reminderDays?: ReminderDays;
+  /** First-visit hints this person has not seen yet. */
+  hintsLeft?: string[];
   [key: string]: unknown;
 }
 export interface AppData {
@@ -83,4 +89,8 @@ export type Editor = {
   date?: string;
   /** Calendar-selected month/day (year never inferred as a birth year). */
   birthdayDate?: string;
+  /** Adding a person was a detour: continue choosing a gift for them. */
+  thenGift?: boolean;
+  /** Changes when the same form has to start over from scratch. */
+  nonce?: number;
 };

@@ -42,7 +42,7 @@ test("calendar date creates a birthday person without assuming birth year",async
   await expect(form.locator('select[name="birthDay"]')).toHaveValue("26");
   await expect(form.locator('input[name="birthYear"]')).toHaveValue("");
   await form.getByLabel("Name",{exact:true}).fill("Alex");
-  await form.getByRole("button",{name:"Save person"}).click();
+  await form.getByRole("button",{name:"Save", exact: true}).click();
   const saved=await readData(page);
   const person=saved.people.find(p=>p.name==="Alex");
   expect(person.birthday).toBe("11-26");
@@ -54,13 +54,13 @@ test("occasion editor uses a single recipient selector and preserves people budg
   await seed(page);
   await page.goto("/#/events/e2");
   await page.getByRole("button",{name:"Edit",exact:true}).click();
-  const sheet=page.getByRole("dialog",{name:"Edit occasion"});
+  const sheet=page.getByRole("dialog",{name:"Edit event"});
   await expect(sheet.getByLabel("Type",{exact:true})).toHaveCount(0);
   await expect(sheet.locator(".event-recipient-trigger")).toBeVisible();
   await sheet.locator(".event-recipient-trigger").click();
   await expect(sheet.getByLabel("Include Anna")).toBeChecked();
   await sheet.getByLabel("Budget for Anna").fill("2300");
-  await sheet.getByRole("button",{name:"Save event"}).click();
+  await sheet.getByRole("button",{name:"Save", exact: true}).click();
   const updated=(await readData(page)).events.find(e=>e.id==="e2");
   expect(updated.people).toEqual(["p1","p2","p3"]);
   expect(updated.budgets.p1).toBe(2300);

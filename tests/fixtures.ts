@@ -141,3 +141,19 @@ export const readData = (page: Page) =>
   page.evaluate(
     () => JSON.parse(localStorage.getItem("givvy_dashboard_v3")!).data,
   );
+/** The Ideas feed is hidden until the catalog is big enough; tests turn it on. */
+export const showIdeasFeed = (page: Page) =>
+  page.addInitScript(() => sessionStorage.setItem("givvy_discover_preview", "on"));
+/** Create → Add gift → who for → write your own. */
+export async function addOwnGift(page: Page, person: string | null) {
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Add gift", exact: true }).click();
+  const flow = page.getByRole("dialog");
+  await flow.getByRole("button", { name: person ?? "Not sure yet, save as an idea", exact: true }).click();
+  await flow.getByRole("button", { name: /Add your own gift/ }).click();
+}
+/** Delete, then confirm in the app's own question. */
+export async function deleteAndConfirm(page: Page) {
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog", { name: /^Delete “/ }).getByRole("button", { name: "Delete", exact: true }).click();
+}

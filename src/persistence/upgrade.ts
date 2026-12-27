@@ -46,7 +46,7 @@ function validate(d: unknown): AppData {
         e.people.every(text) &&
         record(e.budgets) &&
         Object.values(e.budgets).every(money) &&
-        optionalText(e.image, e.birthdayPersonId) &&
+        optionalText(e.image, e.birthdayPersonId, e.holidayKey) &&
         (e.birthdayPersonId === undefined || (e.kind === "birthday" && e.people.length === 1 && e.people[0] === e.birthdayPersonId)) &&
         (e.reminderDays == null || [0, 1, 3, 7, 14].includes(e.reminderDays)),
     )

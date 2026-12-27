@@ -19,7 +19,6 @@ import "./styles/home-iteration.css";
 import "./styles/home-approved-v4.css";
 import "./styles/auth.css";
 import "./styles/onboarding-v2.css";
-import "./styles/onboarding-tour.css";
 import "./styles/home-budget-auth-v6.css";
 initAnalytics();
 createRoot(document.getElementById("root")!).render(
@@ -47,3 +46,4 @@ import "./styles/calendar-person-polish.css";
 import "./styles/gift-product-sheet.css";
 import "./styles/real-planning-polish.css";
 import "./styles/planning-v2-controls.css";
+import "./styles/simplified-flows.css";

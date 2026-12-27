@@ -9,7 +9,9 @@ import {
 import type { AppData, Editor, Idea } from "../domain/models";
 /** Optional transient picker context; never saved into account data. */
 export interface PreviewContext {eventId?:string;personId?:string;prefill?:Idea;}
-import { today, setFormatPreferences } from "../utils/format";
+import { today, setFormatPreferences, language, t } from "../utils/format";
+import { ConfirmSheet, type ConfirmRequest } from "../components/Primitives";
+import { discoverySuggestions } from "../domain/discovery";
 import { CheckCircle2, AlertCircle, Info } from "lucide-react";
 import { ensureBirthdayOccasions } from "../domain/birthdays";
 import { load, write } from "../persistence/storage";
@@ -44,32 +46,19 @@ function writeCache(uid: string, data: AppData) {
 import { emptyDemo, filledDemo } from "../domain/demo";
 
 export type PreviewMode = "my" | "empty" | "filled";
-export type TourStep = "home-person" | "home-menu" | "person-profile" | "discover" | "discover-right" | "discover-recipient" | "calendar" | "occasion" | "gift-status" | "complete";
-export interface TourState {
-  step: TourStep;
-  preview: boolean;
-  /** Return to the exact Settings sandbox the user was using before preview. */
-  restoreMode: PreviewMode;
-  peopleBefore: string[];
-  personId?: string;
-  eventId?: string;
-  ideaId?: string;
-  giftId?: string;
-}
-const TOUR_KEY = "givvy_guided_tour_v2";
 const PREVIEW_KEY = "givvy_preview_mode";
+const DISCOVER_KEY = "givvy_discover_preview";
+/** Swiping through a handful of ideas is a dead end, so the section waits. */
+const DISCOVER_MINIMUM = 50;
+export interface ToastAction { label: string; onClick: () => void; }
+/** Known context of the single "add a gift" path; missing parts are asked. */
+export interface GiftFlow { eventId?: string; personId?: string; }
 interface UiState {
-  selectedEvent: string;
-  mode: string;
   selected: string;
   month: string;
-  suggestionIndex: number;
   filterPerson: string;
   ideasTab: "discover" | "saved";
   greetingDismissed: boolean;
-  /** UI-only request: open recipient / saved-idea chooser from global FAB. */
-  giftPickerEventId: string;
-  giftPickerPersonId: string;
   recipientPickerEventId: string;
 }
 interface State {
@@ -92,38 +81,40 @@ interface State {
   giftPreviewContext: PreviewContext | null;
   openGiftPreview: (id: string, context?: PreviewContext) => void;
   closeGiftPreview: () => void;
-  tour: TourState | null;
-  startTour: (preview: boolean) => void;
-  updateTour: (patch: Partial<TourState>) => void;
-  stopTour: () => void;
+  /** Who → an idea or your own name → save. Every "add gift" starts here. */
+  giftFlow: GiftFlow | null;
+  openGiftFlow: (context?: GiftFlow) => void;
+  closeGiftFlow: () => void;
+  discoverEnabled: boolean;
+  setDiscoverEnabled: (enabled: boolean) => void;
+  /** Latest data, for undo buttons that run after later edits. */
+  getData: () => AppData;
+  /** In-app yes/no question; resolves to the answer. */
+  ask: (request: ConfirmRequest) => Promise<boolean>;
   openEditor: (e: Editor) => void;
   closeEditor: () => void;
   notify: (
     s: string,
     tone?: "success" | "error" | "info",
-    options?: { persistent?: boolean },
+    options?: { persistent?: boolean; action?: ToastAction },
   ) => void;
   warning: string;
 }
 const Context = createContext<State | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
   const [ui, updateUi] = useState<UiState>(() => ({
-    selectedEvent: "",
-    mode: "calendar",
     selected: today(),
     month: today(),
-    suggestionIndex: 0,
     filterPerson: "all",
     ideasTab: "discover",
     greetingDismissed: false,
-    giftPickerEventId: "",
-    giftPickerPersonId: "",
     recipientPickerEventId: "",
   }));
   const setUi = (patch: Partial<UiState>) =>
     updateUi((current) => ({ ...current, ...patch }));
   const [loaded] = useState(() => {
     const result = load();
+    setFormatPreferences(result.data.settings);
     return { ...result, data: ensureBirthdayOccasions(result.data) };
   }),
     [personalData, setPersonalData] = useState(loaded.data),
@@ -183,7 +174,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } catch {
           /* Backup is best-effort. */
         }
-        if (hasContent(guest.data)) notify("Your lists are now saved to your account ✓");
+        if (hasContent(guest.data)) notify(t("Your lists are now saved to your account ✓", "Ваши списки сохранены в аккаунте ✓"));
       } else if (!current) {
         await writeDiff(uid, null, initialData());
       }
@@ -232,48 +223,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch { /* Still works for the current session. */ }
   };
   setFormatPreferences(data.settings);
+  useEffect(() => { document.documentElement.lang = language; }, [data.settings.language]);
+  const latest = useRef(data);
+  latest.current = data;
+  // The Ideas feed can be previewed before the catalog is big enough.
+  const [discoverPreview, changeDiscoverPreview] = useState(() => {
+    try { return sessionStorage.getItem(DISCOVER_KEY) === "on"; }
+    catch { return false; }
+  });
+  const discoverEnabled = discoverPreview || discoverySuggestions.length >= DISCOVER_MINIMUM;
+  const setDiscoverEnabled = (enabled: boolean) => {
+    changeDiscoverPreview(enabled);
+    try {
+      if (enabled) sessionStorage.setItem(DISCOVER_KEY, "on");
+      else sessionStorage.removeItem(DISCOVER_KEY);
+    } catch { /* Still works for the current session. */ }
+  };
+  const [question, setQuestion] = useState<(ConfirmRequest & { resolve: (yes: boolean) => void }) | null>(null);
+  const ask = (request: ConfirmRequest) =>
+    new Promise<boolean>((resolve) => setQuestion({ ...request, resolve }));
   const setPreviewMode = (mode: PreviewMode) => {
     if (mode === previewMode) return;
     setEditor(null);
     changePreviewMode(mode);
     setPreviewData(mode === "filled" ? filledDemo() : emptyDemo());
-    updateUi((prev) => ({ ...prev, selectedEvent: "", filterPerson: "all", giftPickerEventId: "", giftPickerPersonId: "", recipientPickerEventId: "" }));
+    updateUi((prev) => ({ ...prev, filterPerson: "all", recipientPickerEventId: "" }));
     try {
       if (mode === "my") sessionStorage.removeItem(PREVIEW_KEY);
       else sessionStorage.setItem(PREVIEW_KEY, mode);
     } catch { /* Preview still works without session storage. */ }
   };
-  const [tour, setTour] = useState<TourState | null>(() => {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(TOUR_KEY) || "null");
-      return saved && typeof saved.step === "string" &&
-        Array.isArray(saved.peopleBefore) ? saved as TourState : null;
-    } catch { return null; }
-  });
-  const persistTour = (next: TourState | null) => {
-    setTour(next);
-    try {
-      if (next) sessionStorage.setItem(TOUR_KEY, JSON.stringify(next));
-      else sessionStorage.removeItem(TOUR_KEY);
-    } catch { /* Session-only guide still works without storage. */ }
-  };
-  const startTour = (preview: boolean) => {
-    const next: TourState = {
-      step: "home-person", preview, restoreMode: previewMode,
-      peopleBefore: preview ? [] : data.people.map(person => person.id),
-    };
-    if (preview) setPreviewMode("empty");
-    setEditor(null);
-    setGiftPreviewId(null);
-    persistTour(next);
-  };
-  const updateTour = (patch: Partial<TourState>) => {
-    if (tour) persistTour({ ...tour, ...patch });
-  };
-  const stopTour = () => {
-    if (tour?.preview) setPreviewMode(tour.restoreMode);
-    persistTour(null);
-  };
+  const [giftFlow, setGiftFlow] = useState<GiftFlow | null>(null);
   const [giftPreviewId, setGiftPreviewId] = useState<string | null>(null);
   const [giftPreviewContext, setGiftPreviewContext] = useState<PreviewContext|null>(null);
   const [editor, setEditor] = useState<Editor | null>(null),
@@ -281,24 +261,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       message: string;
       tone: "success" | "error" | "info";
       persistent: boolean;
+      action?: ToastAction;
     } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const notify = (
     s: string,
     tone: "success" | "error" | "info" = "info",
-    options?: { persistent?: boolean },
+    options?: { persistent?: boolean; action?: ToastAction },
   ) => {
     // Transient feedback is hands-free; actionable/error notices persist
     // with an explicit dismiss control. Any caller can override the default.
     const persistent = options?.persistent ?? tone === "error";
     clearTimeout(timer.current);
-    setToast({ message: s, tone, persistent });
-    if (!persistent) timer.current = setTimeout(() => setToast(null), 3500);
+    setToast({ message: s, tone, persistent, action: options?.action });
+    // Leave enough time to reach for Undo.
+    if (!persistent) timer.current = setTimeout(() => setToast(null), options?.action ? 7000 : 3500);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   const commit = (next: AppData, recovery = false) => {
-    // Sandbox edits never touch the real browser storage or migration keys.
     const ready = ensureBirthdayOccasions(next);
+    // Sandbox edits never touch the real browser storage or migration keys.
     if (previewMode !== "my") {
       setPreviewData(ready);
       return true;
@@ -314,13 +296,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         .catch(() => {
           if (remote.current === ready) remote.current = base;
           setSyncStatus("error");
-          notify("Couldn't save to your account. Changes are kept and will retry.", "error");
+          notify(t("Couldn't save to your account. Changes are kept and will retry.", "Не получилось сохранить в аккаунт. Изменения не потеряны, попробуем ещё раз."), "error");
         });
       return true;
     }
     if (blocked && !recovery) {
       notify(
-        "Storage needs recovery. Import a valid backup in Settings first.",
+        t("Storage needs recovery. Your saved data could not be read.", "Не удалось прочитать сохранённые данные, поэтому новые изменения не записаны."),
         "error",
       );
       return false;
@@ -334,23 +316,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return true;
     } catch {
       setWarning(
-        "Browser storage is full or blocked. Changes were not saved. Export a backup in Settings.",
+        t("Browser storage is full or blocked. Changes were not saved. Export a backup in Settings.", "Память браузера заполнена или недоступна. Изменения не сохранены. Скачайте копию данных в настройках."),
       );
-      notify("Couldn’t save your changes", "error");
+      notify(t("Couldn’t save your changes", "Не удалось сохранить изменения"), "error");
       return false;
     }
   };
-  const openEditor = (e: Editor) => {
-    if (
-      e.type === "gift" &&
-      !e.id &&
-      (!data.events.length || !data.people.length)
-    ) {
-      notify("Add a person to an occasion first.");
-      return;
-    }
-    setEditor(e);
-  };
+  const openEditor = (e: Editor) => setEditor(e);
   return (
     <Context.Provider
       value={{
@@ -373,10 +345,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setEditor(null);setGiftPreviewContext(context||null);setGiftPreviewId(id);
         },
         closeGiftPreview: () => {setGiftPreviewId(null);setGiftPreviewContext(null);},
-        tour,
-        startTour,
-        updateTour,
-        stopTour,
+        giftFlow,
+        openGiftFlow: (context = {}) => { setEditor(null); setGiftFlow(context); },
+        closeGiftFlow: () => setGiftFlow(null),
+        discoverEnabled,
+        setDiscoverEnabled,
+        getData: () => latest.current,
+        ask,
         openEditor,
         closeEditor: () => setEditor(null),
         notify,
@@ -384,6 +359,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
+      {question && <ConfirmSheet {...question} onAnswer={(yes) => { setQuestion(null); question.resolve(yes); }}/>}
       {toast && (
         <div key={toast.message + toast.tone + toast.persistent} role={toast.tone === "error" ? "alert" : "status"}
           className={`toast app-toast toast-${toast.tone}`}>
@@ -392,8 +368,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
               toast.tone === "error" ? <AlertCircle size={20}/> : <Info size={20}/>}
           </span>
           <span className="app-toast-message">{toast.message}</span>
+          {toast.action && (
+            <button type="button" className="app-toast-action" data-ph="toast-action"
+              onClick={() => { clearTimeout(timer.current); setToast(null); toast.action!.onClick(); }}>
+              {toast.action.label}
+            </button>
+          )}
           {toast.persistent && (
-            <button type="button" className="app-toast-dismiss" aria-label="Dismiss notification"
+            <button type="button" className="app-toast-dismiss" aria-label={t("Dismiss notification","Закрыть уведомление")}
               onClick={() => { clearTimeout(timer.current); setToast(null); }}>
               ×
             </button>

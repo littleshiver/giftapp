@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
-import { Button } from "../components/Primitives";
+import { Button, FieldError } from "../components/Primitives";
 import { HomeBrand } from "../components/HomeBrand";
 import { AccountProfile } from "./AccountProfile";
 import { useAuth } from "../auth/AuthContext";
 import {
+  authErrorField,
   authErrorMessage,
   resetPassword,
   signInWithApple,
@@ -13,6 +14,7 @@ import {
   signInWithGoogle,
   signUpWithEmail,
 } from "../auth/providers";
+import { t } from "../utils/format";
 
 // Apple is only an actual sign-in option when configured by the owner.
 const appleEnabled = import.meta.env.VITE_AUTH_APPLE === "1";
@@ -49,21 +51,21 @@ export function Account() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; email?: string; password?: string }>({});
+  const [byEmail, setByEmail] = useState(false);
   const [info, setInfo] = useState("");
   const [resetMode, setResetMode] = useState(false);
 
   const setScreen = (screen: "sign-in" | "sign-up") => {
     setMode(screen);
     setError("");
+    setFieldErrors({});
     setInfo("");
     setResetMode(false);
     setPassword("");
-    setConfirm("");
     if (preview) navigate(`/account?preview=${screen}`, { replace: true });
   };
 
@@ -76,8 +78,9 @@ export function Account() {
       if (after) setInfo(after);
       else navigate(next, { replace: true });
     } catch (err) {
-      const message = authErrorMessage(err);
-      if (message) setError(message);
+      const message = authErrorMessage(err), field = authErrorField(err);
+      if (message && field && byEmail) setFieldErrors({ [field]: message });
+      else if (message) setError(message);
     } finally {
       setBusy(false);
     }
@@ -87,14 +90,17 @@ export function Account() {
     e.preventDefault();
     setError("");
     setInfo("");
-    if (mode === "sign-up" && password !== confirm) {
-      setError("Passwords don't match.");
-      return;
-    }
+    const problems = {
+      ...(mode === "sign-up" && !name.trim() && { name: t("Write your name.", "Напишите ваше имя.") }),
+      ...(!/^\S+@\S+\.\S+$/.test(email.trim()) && { email: t("Enter a valid email address.", "Проверьте адрес почты.") }),
+      ...(password.length < 6 && { password: t("At least 6 characters.", "Не меньше 6 символов.") }),
+    };
+    setFieldErrors(problems);
+    if (Object.keys(problems).length) return;
     if (preview) {
       setInfo(mode === "sign-up"
-        ? "Preview only — your account wasn't created and nothing was saved."
-        : "Preview only — no sign-in request was sent.");
+        ? t("Preview only — your account wasn't created and nothing was saved.", "Это пример: аккаунт не создан, ничего не сохранено.")
+        : t("Preview only — no sign-in request was sent.", "Это пример: запрос на вход не отправлен."));
       return;
     }
     void run(() => mode === "sign-in"
@@ -105,7 +111,8 @@ export function Account() {
   const providerClick = (provider: "google" | "apple") => {
     if (preview) {
       setError("");
-      setInfo(`Preview only — ${provider === "google" ? "Google" : "Apple"} sign-in wasn't started.`);
+      const label = provider === "google" ? "Google" : "Apple";
+      setInfo(t(`Preview only — ${label} sign-in wasn't started.`, `Это пример: вход через ${label} не запущен.`));
       return;
     }
     void run(provider === "google" ? signInWithGoogle : signInWithApple);
@@ -116,9 +123,9 @@ export function Account() {
   if (!preview && status === "disabled")
     return <div className="auth-unavailable">
       <HomeBrand />
-      <h1>Sign-in is temporarily unavailable</h1>
-      <p>Givvy requires an account. Authentication isn't configured for this build. Your existing data remains untouched.</p>
-      <Link className="button-secondary" to="/welcome">Back</Link>
+      <h1>{t("Sign-in is temporarily unavailable", "Вход временно недоступен")}</h1>
+      <p>{t("Authentication isn't configured for this build. Your existing data remains untouched.", "В этой сборке вход не настроен. Ваши данные не изменились.")}</p>
+      <Link className="button-secondary" to="/welcome">{t("Back", "Назад")}</Link>
     </div>;
 
   if (!preview && (status==="signed-in" || status==="testing"))
@@ -128,7 +135,7 @@ export function Account() {
     <div className="auth-screen">
       <header className="auth-brand">
         <Link to={preview || status === "signed-in" || status === "testing" ? "/settings" : "/welcome"} className="auth-back"
-          aria-label={preview ? "Back to Settings" : "Back"}>
+          aria-label={preview ? t("Back to Settings", "К настройкам") : t("Back", "Назад")}>
           <ArrowLeft size={20} aria-hidden="true"/>
         </Link>
         <HomeBrand />
@@ -139,107 +146,99 @@ export function Account() {
           <path d="M0 51 C85 10 142 64 225 41 C302 19 351 35 400 48 L400 94 L0 94 Z" fill="var(--surface)" />
         </svg>
       </div>
-      <section className="auth-panel" aria-label={mode === "sign-in" ? "Sign in" : "Create account"}>
-        <h1>{mode === "sign-in" ? "Welcome back" : "Create your account"}</h1>
+      <section className="auth-panel" aria-label={mode === "sign-in" ? t("Sign in", "Вход") : t("Create account", "Регистрация")}>
+        <h1>{mode === "sign-in" ? t("Welcome back", "С возвращением") : t("Create your account", "Создайте аккаунт")}</h1>
         <p className="auth-intro">{mode === "sign-in"
-          ? "Sign in to your Givvy account."
-          : "Start planning more thoughtful gifts with Givvy."}</p>
+          ? t("Your gifts are waiting.", "Ваши подарки на месте.")
+          : t("So your gifts are safe and open on any device.", "Чтобы подарки не потерялись и открывались на любом устройстве.")}</p>
         {preview && (
-          <p className="auth-preview-badge" role="status">Design preview · no account changes</p>
+          <p className="auth-preview-badge" role="status">{t("Design preview · no account changes", "Пример экрана, аккаунт не изменится")}</p>
         )}
-        <form className="auth-form" onSubmit={submit}>
-          {mode === "sign-up" && (
+<div className="auth-providers">
+              <button data-ph="account-google" className="auth-provider" type="button"
+                disabled={busy || (!preview && status === "loading")} onClick={() => providerClick("google")}>
+                <GoogleMark/> {t("Continue with Google", "Продолжить с Google")}
+              </button>
+              {(appleEnabled || preview) && (
+                <button data-ph="account-apple" className="auth-provider" type="button"
+                  disabled={busy || (!preview && status === "loading")} onClick={() => providerClick("apple")}>
+                  <AppleMark/> {t("Continue with Apple", "Продолжить с Apple")}
+                </button>
+              )}
+            </div>
+        {error && <p className="warning auth-feedback" role="alert">{error}</p>}
+        {!byEmail ? <>
+          {info && <p className="auth-feedback auth-info" role="status">{info}</p>}
+          <div className="auth-divider"><span>{t("or", "или")}</span></div>
+          <button data-ph="account-by-email" type="button" className="auth-provider auth-by-email" onClick={() => setByEmail(true)}>
+            <Mail size={18} aria-hidden="true"/> {t("Use email", "Через почту")}
+          </button>
+        </> : <>
+        <form className="auth-form" noValidate onSubmit={submit}>
+          {mode === "sign-up" && <div>
             <label className="auth-field">
-              <span className="sr-only">Name</span>
               <UserRound size={19} aria-hidden="true"/>
-              <input type="text" autoComplete="name" placeholder="Name" required
+              <input type="text" autoComplete="name" placeholder={t("Your name", "Ваше имя")} autoFocus
                 maxLength={70} value={name} onChange={e => setName(e.target.value)}
-                aria-label="Name"/>
+                aria-label={t("Name", "Имя")} aria-invalid={fieldErrors.name ? true : undefined}/>
             </label>
-          )}
-          <label className="auth-field">
-            <span className="sr-only">Email</span>
+            <FieldError>{fieldErrors.name}</FieldError>
+          </div>}
+          <div><label className="auth-field">
             <Mail size={19} aria-hidden="true"/>
-            <input type="email" autoComplete="email" placeholder="Email" required
-              value={email} onChange={e => setEmail(e.target.value)} aria-label="Email"/>
+            <input type="email" autoComplete="email" placeholder={t("Email", "Почта")}
+              value={email} onChange={e => setEmail(e.target.value)} aria-label={t("Email", "Почта")}
+              aria-invalid={fieldErrors.email ? true : undefined}/>
           </label>
-          <label className="auth-field">
-            <span className="sr-only">Password</span>
+            <FieldError>{fieldErrors.email}</FieldError></div>
+          <div><label className="auth-field">
             <LockKeyhole size={19} aria-hidden="true"/>
             <input type={showPassword ? "text" : "password"}
               autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
-              placeholder="Password" required minLength={6} value={password}
-              onChange={e => setPassword(e.target.value)} aria-label="Password"/>
+              placeholder={t("Password", "Пароль")} value={password}
+              aria-invalid={fieldErrors.password ? true : undefined}
+              onChange={e => setPassword(e.target.value)} aria-label={t("Password", "Пароль")}/>
             <button className="auth-eye" type="button"
-              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-label={showPassword ? t("Hide password", "Скрыть пароль") : t("Show password", "Показать пароль")}
               onClick={() => setShowPassword(v => !v)}>
               {showPassword ? <EyeOff size={19}/> : <Eye size={19}/>}
             </button>
           </label>
-          {mode === "sign-up" && (
-            <label className="auth-field">
-              <span className="sr-only">Confirm password</span>
-              <LockKeyhole size={19} aria-hidden="true"/>
-              <input type={showConfirm ? "text" : "password"} autoComplete="new-password"
-                placeholder="Confirm password" required minLength={6} value={confirm}
-                onChange={e => setConfirm(e.target.value)} aria-label="Confirm password"/>
-              <button className="auth-eye" type="button"
-                aria-label={showConfirm ? "Hide confirmation" : "Show confirmation"}
-                onClick={() => setShowConfirm(v => !v)}>
-                {showConfirm ? <EyeOff size={19}/> : <Eye size={19}/>}
-              </button>
-            </label>
-          )}
-          {error && <p className="warning auth-feedback" role="alert">{error}</p>}
+            <FieldError>{fieldErrors.password}</FieldError>
+            {mode === "sign-up" && !fieldErrors.password && <p className="field-help">{t("At least 6 characters", "Не меньше 6 символов")}</p>}</div>
           {info && <p className="auth-feedback auth-info" role="status">{info}</p>}
           <Button data-ph={mode === "sign-in" ? "account-email-sign-in" : "account-email-sign-up"}
             className="button-full auth-primary" disabled={busy || (!preview && status === "loading")}>
-            {busy ? "Please wait…" : mode === "sign-in" ? "Sign in" : "Create account"}
+            {busy ? t("Please wait…", "Подождите…") : mode === "sign-in" ? t("Sign in", "Войти") : t("Create account", "Создать аккаунт")}
           </Button>
         </form>
         {mode === "sign-in" && (
           <button data-ph="account-forgot-password" className="auth-forgot" type="button"
             disabled={busy} onClick={() => { setError("");setInfo("");setResetMode(true); }}>
-            Forgot password?
+            {t("Forgot password?", "Забыли пароль?")}
           </button>
         )}
         {mode === "sign-in" && resetMode && (
-          <div className="auth-reset" role="group" aria-label="Reset password">
-            <p>Enter your email above, then request a reset link.</p>
+          <div className="auth-reset" role="group" aria-label={t("Reset password", "Сброс пароля")}>
+            <p>{t("Enter your email above, then request a reset link.", "Укажите почту выше, и мы пришлём ссылку для нового пароля.")}</p>
             <button type="button" disabled={busy} onClick={() => {
-              if (!email.trim()) { setError("Enter your email first.");return; }
-              if (preview) { setInfo("Preview only — no reset email was sent.");setResetMode(false);return; }
-              void run(() => resetPassword(email), "If an account exists for this email, a reset link is on its way.");
+              if (!email.trim()) { setFieldErrors({ email: t("Enter your email first.", "Сначала укажите почту.") });return; }
+              if (preview) { setInfo(t("Preview only — no reset email was sent.", "Это пример: письмо не отправлено."));setResetMode(false);return; }
+              void run(() => resetPassword(email), t("If an account exists for this email, a reset link is on its way.", "Если аккаунт с этой почтой есть, мы отправили ссылку."));
               setResetMode(false);
-            }}>Send reset link</button>
+            }}>{t("Send reset link", "Прислать ссылку")}</button>
           </div>
         )}
-        {(
-          <>
-            <div className="auth-divider"><span>{mode === "sign-up" ? "Or sign up with" : "Or continue with"}</span></div>
-            <div className="auth-providers">
-              <button data-ph="account-google" className="auth-provider" type="button"
-                disabled={busy || (!preview && status === "loading")} onClick={() => providerClick("google")}>
-                <GoogleMark/> Continue with Google
-              </button>
-              {(appleEnabled || preview) && (
-                <button data-ph="account-apple" className="auth-provider" type="button"
-                  disabled={busy || (!preview && status === "loading")} onClick={() => providerClick("apple")}>
-                  <AppleMark/> Continue with Apple
-                </button>
-              )}
-            </div>
-          </>
-        )}
+        </>}
       </section>
       <div className="auth-switch">
-        {mode === "sign-in" ? "New to Givvy?" : "Already have an account?"}
+        {mode === "sign-in" ? t("New to Givvy?", "Впервые в Givvy?") : t("Already have an account?", "Уже есть аккаунт?")}
         <button data-ph="account-switch-mode" type="button"
           onClick={() => setScreen(mode === "sign-in" ? "sign-up" : "sign-in")}>
-          {mode === "sign-in" ? "Create account" : "Sign in"}
+          {mode === "sign-in" ? t("Create account", "Создать аккаунт") : t("Sign in", "Войти")}
         </button>
       </div>
-      {preview && <Link to="/settings" className="auth-return">Back to Settings</Link>}
+      {preview && <Link to="/settings" className="auth-return">{t("Back to Settings", "К настройкам")}</Link>}
       </div>
     </div>
   );

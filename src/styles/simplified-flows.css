@@ -1,0 +1,218 @@
+/* Shorter paths: one gift flow, one-line budgets, questions instead of a tour. */
+
+/* ---- Inline errors, hidden extras, questions ---- */
+.field-error {margin:6px 2px 0;font-size:13px;line-height:1.4;font-weight:650;color:var(--error);}
+.field-help {margin:7px 2px 0;font-size:13px;line-height:1.4;color:var(--muted);}
+.control[aria-invalid=true] {border-color:var(--error)!important;box-shadow:0 0 0 3px rgba(166,65,80,.12);}
+.auth-field:has([aria-invalid=true]) {border-color:var(--error);}
+.form-more {border-top:1px solid var(--line);padding-top:6px;}
+.form-more-toggle {
+  display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0 2px;
+  border:0;background:none;color:var(--ink);font:inherit;font-size:15px;font-weight:760;cursor:pointer;
+}
+.form-more-toggle svg {transition:transform .18s;color:var(--muted);}
+.form-more-toggle[aria-expanded=true] svg {transform:rotate(180deg);}
+.form-more-fields {display:grid;gap:16px;padding:8px 0 4px;}
+.form-more-fields[hidden] {display:none;}
+.form-more-fields .field {margin:0;}
+.person-birthday-fields.is-short {grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);}
+.draft-note {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:10px 14px;
+  border-radius:13px;background:var(--butter);font-size:13px;font-weight:650;color:#6b4a18;
+}
+.draft-note button {border:0;background:none;padding:6px 0;color:inherit;font:inherit;font-weight:800;text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
+.question-layer {position:relative;z-index:270;}
+.question-layer .overlay {z-index:270;}
+.question-text {margin:0 0 20px;font-size:15px;line-height:1.5;color:var(--muted);}
+.question-actions {display:grid;gap:9px;}
+.question-actions > button {min-height:50px;font-size:15px;}
+.question-actions .button-danger-solid {background:var(--error);color:#fff;}
+.question-continue {border:0;background:none;color:var(--muted);font:inherit;font-weight:750;cursor:pointer;}
+
+/* ---- Navigation with the add button inside ---- */
+.bottom-nav {grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;}
+.bottom-nav.has-ideas {grid-template-columns:repeat(6,minmax(0,1fr));}
+.create-menu {display:grid;place-items:center;}
+.create-menu .fab {position:static;width:50px;height:50px;box-shadow:0 6px 16px rgba(34,37,42,.22);cursor:pointer;}
+.create-menu .fab-menu {
+  position:absolute;right:auto;left:50%;transform:translateX(-50%);bottom:calc(100% + 4px);
+  width:min(250px,calc(100vw - 40px));border:1px solid var(--line);
+}
+.create-menu .fab-menu button {min-height:50px;font-size:15px;}
+.app-main {padding-bottom:calc(118px + env(safe-area-inset-bottom));}
+
+/* ---- Consent: a thin bar that never covers the page ---- */
+.consent-banner {
+  top:auto;bottom:calc(var(--app-nav-clearance) + 6px + env(safe-area-inset-bottom));z-index:29;
+  display:flex;align-items:center;gap:12px;padding:9px 10px 9px 14px;border-color:var(--line);border-radius:16px;
+  box-shadow:0 8px 24px rgba(35,42,50,.12);
+}
+.consent-banner p {flex:1;margin:0;font-size:12px;line-height:1.35;}
+.consent-actions {display:flex;gap:6px;}
+.consent-actions button {min-height:40px;padding:0 12px;border-radius:11px;font-size:13px;}
+.app-shell:has(.consent-banner) .app-main {padding-bottom:calc(196px + env(safe-area-inset-bottom));}
+body:has(.consent-banner) .app-toast {bottom:calc(var(--app-nav-clearance) + 84px + env(safe-area-inset-bottom));}
+.app-toast-action {border:0;border-radius:10px;padding:9px 11px;background:#eef1f3;color:var(--ink-strong);font:inherit;font-weight:820;white-space:nowrap;cursor:pointer;}
+
+/* ---- First-visit hints ---- */
+.visit-hint {display:flex;align-items:flex-start;gap:10px;margin:14px 0;padding:12px 6px 12px 14px;border-radius:16px;background:var(--lavender);color:#4b3f62;}
+.visit-hint > svg {flex:0 0 auto;margin-top:1px;}
+.visit-hint p {flex:1;margin:0;font-size:14px;line-height:1.4;}
+.visit-hint button {flex:0 0 auto;display:grid;place-items:center;width:40px;height:40px;margin:-10px 0;border:0;background:none;color:inherit;cursor:pointer;}
+
+/* ---- Home: every event once ---- */
+.home-events {display:grid;gap:10px;}
+.home-event {background:var(--surface);border-radius:20px;box-shadow:0 5px 18px rgba(35,38,43,.055);padding:12px 14px;}
+.home-event-main {display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none;}
+.home-event-main > svg {flex:0 0 auto;color:#98a2ab;}
+.home-event-art {flex:0 0 52px;width:52px;height:52px;border-radius:15px;display:grid;place-items:center;overflow:hidden;}
+.home-event-art img {width:100%;height:100%;object-fit:cover;}
+.home-event-art .occ-illustration {width:42px;height:42px;object-fit:contain;}
+.home-event-copy {flex:1;min-width:0;display:grid;gap:3px;}
+.home-event-copy strong {font-size:16px;font-weight:810;line-height:1.25;letter-spacing:-.2px;overflow-wrap:anywhere;}
+.home-event-copy small {font-size:13px;color:var(--muted);}
+.home-event-foot {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:40px;margin-top:9px;}
+.home-event-status {display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;font-size:13px;font-weight:760;background:#f0f2f4;color:#4e5964;}
+.home-event-status.is-missing,.home-event-status.is-nobody {background:var(--countdown-now-bg);color:var(--countdown-now-ink);}
+.home-event-status.is-to_buy {background:#eee9f7;color:#5b4790;}
+.home-event-status.is-ready {background:var(--toast-success-bg);color:var(--toast-success-ink);}
+.home-event-foot > button {min-height:40px;padding:0 14px;border:0;border-radius:12px;background:var(--black);color:#fff;font:inherit;font-size:13px;font-weight:780;cursor:pointer;}
+.home-event-gifts {display:flex;gap:5px;}
+.home-event-gifts > span {width:36px;height:36px;border-radius:10px;overflow:hidden;background:#f1eef4;display:grid;place-items:center;color:#8d8598;}
+.home-event-gifts img,.home-event-gifts .demo-product-sprite {width:100%;height:100%;object-fit:cover;display:block;}
+.home-event-gifts svg {width:18px;height:18px;}
+.home-events-more {display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;margin-top:6px;color:var(--muted);font-size:14px;font-weight:740;text-decoration:none;}
+.home-saved-ideas {display:flex;align-items:center;gap:12px;margin-top:22px;padding:15px 16px;border-radius:18px;background:var(--surface);color:var(--ink);text-decoration:none;font-size:15px;font-weight:760;}
+.home-saved-ideas span {flex:1;}
+.home-saved-ideas strong {color:var(--muted);}
+/* Overspending is the one thing on this card that needs attention. */
+.home-month-budget-card.is-over .home-month-budget-value {color:var(--error);}
+.home-budget-warning {display:flex;align-items:center;gap:7px;}
+.home-month-budget-person.is-over .home-month-budget-person-total strong,
+.home-month-budget-person.is-over .home-month-budget-person-total small {color:var(--error);}
+.home-month-budget-person-total small svg {display:inline;vertical-align:-2px;margin-right:3px;}
+.home-budget-calm {display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0 2px;border:0;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:720;text-align:left;cursor:pointer;}
+.home-budget-calm svg {transition:transform .18s;}
+.home-budget-calm[aria-expanded=true] svg {transform:rotate(180deg);}
+
+/* ---- Budget on one line ---- */
+.budget-line {margin:4px 0 10px;}
+.budget-line-toggle {display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0;border:0;background:none;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer;}
+.budget-line-label {color:var(--muted);}
+.budget-line-toggle strong {font-weight:800;}
+.budget-line-toggle > svg {margin-left:auto;color:var(--muted);transition:transform .18s;}
+.budget-line-toggle[aria-expanded=true] > svg {transform:rotate(180deg);}
+.budget-line-over {display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:8px;background:var(--toast-error-bg);color:var(--error);font-size:12px;font-weight:800;white-space:nowrap;}
+.budget-line-track {display:flex;height:6px;border-radius:6px;background:#e9edf0;overflow:hidden;}
+.budget-line-track .is-paid {background:var(--progress-bought);}
+.budget-line-track .is-planned {background:#b7a9d3;}
+.budget-line.is-over .budget-line-track .is-planned {background:var(--progress-over);}
+.budget-line-details {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 4px;}
+.budget-line-details dt {font-size:12px;color:var(--muted);}
+.budget-line-details dd {margin:2px 0 0;font-size:14px;font-weight:780;}
+.event-summary-budget .budget-line {margin:0;}
+
+/* ---- Gift cards ---- */
+button.gift-status-icon {border:0;cursor:pointer;}
+button.gift-status-icon::after {content:"";position:absolute;inset:-8px;}
+.gift-planned-tag {position:absolute;z-index:2;top:9px;left:9px;padding:4px 8px;border-radius:8px;background:rgba(255,255,255,.94);color:#5b4790;font-size:11px;font-weight:800;pointer-events:none;}
+.product-note {display:block;margin-top:2px;font-size:12px;line-height:1.35;color:var(--muted);}
+
+/* ---- One gift flow ---- */
+.gift-flow-own {display:flex;align-items:center;gap:13px;width:100%;padding:13px 14px;border:1.5px solid #d9dfe4;border-radius:17px;background:#fff;color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+.gift-flow-own > span:nth-child(2) {flex:1;display:grid;gap:2px;}
+.gift-flow-own strong {font-size:15px;}
+.gift-flow-own small {font-size:13px;color:var(--muted);}
+.gift-flow-own-icon {display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:var(--lavender);color:#5b4790;}
+.gift-flow-title {margin:18px 0 10px;font-size:15px;font-weight:800;}
+.gift-flow-links {display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:8px;}
+.gift-flow-links button {display:inline-flex;align-items:center;gap:6px;min-height:44px;}
+
+/* ---- Person: compact header and one feed ---- */
+.person-compact-header {position:relative;display:flex;align-items:center;gap:15px;padding:66px 20px 6px;}
+.person-compact-header .person-photo-action {top:14px;}
+.person-compact-avatar {flex:0 0 68px;width:68px;height:68px;border-radius:50%;font-size:28px;}
+.person-compact-header .person-profile-identity {margin:0 0 7px;}
+.person-compact-header .person-profile-birthday {position:static;transform:none;margin:0;}
+.person-profile-hero.is-compact .person-profile-panel {margin-top:0;padding-top:12px;box-shadow:none;background:none;border-radius:0;}
+a.person-profile-birthday,button.person-profile-birthday {border:0;font-family:inherit;color:inherit;text-decoration:none;cursor:pointer;}
+.person-add-preferences {display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 14px;border:1.5px dashed #c9d0d6;border-radius:13px;background:none;color:var(--muted);font:inherit;font-size:14px;font-weight:740;cursor:pointer;}
+.person-feed {margin-top:26px;}
+.person-feed > h2 {margin:0 0 12px;font-size:19px;font-weight:820;letter-spacing:-.3px;}
+
+/* ---- Reminders page ---- */
+.settings-soon {display:flex;gap:11px;margin:0 0 20px;padding:14px 15px;border-radius:16px;background:var(--butter);color:#6b4a18;font-size:14px;line-height:1.45;}
+.settings-soon svg {flex:0 0 auto;}
+.settings-soon strong {display:block;}
+
+/* ---- Welcome and the two first questions ---- */
+.welcome-example {display:grid;gap:8px;margin-bottom:24px;padding:14px;border-radius:20px;background:linear-gradient(150deg,#fff3ea,#f4edf8);}
+.welcome-example-person,.welcome-example-gift {display:flex;align-items:center;gap:11px;}
+.welcome-example-person {padding:2px 2px 6px;}
+.welcome-example-person .person-avatar {width:46px;height:46px;flex:0 0 46px;border-radius:50%;display:grid;place-items:center;background:#fff;font-size:20px;font-weight:800;}
+.welcome-example-person strong {display:block;font-size:17px;}
+.welcome-example-person small {font-size:13px;color:#6d6470;}
+.welcome-example-gift {padding:8px;border-radius:14px;background:#fff;font-size:14px;font-weight:700;}
+.welcome-example-gift img {width:42px;height:42px;border-radius:10px;object-fit:cover;}
+.welcome-example-gift > span {flex:1;min-width:0;}
+.welcome-example-gift em {display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border-radius:9px;background:#eee9f7;color:#5b4790;font-size:12px;font-style:normal;font-weight:780;}
+.welcome-example-gift em.is-ready {background:var(--toast-success-bg);color:var(--toast-success-ink);}
+.first-question h1 {font-size:clamp(25px,7.4vw,32px);letter-spacing:-.8px;margin-bottom:20px;}
+.first-question .field {margin-bottom:14px;}
+.first-question .guided-actions {margin-top:12px;}
+.first-question-person {display:flex;align-items:center;gap:12px;margin-bottom:16px;}
+.first-question-person .person-avatar {width:46px;height:46px;border-radius:50%;font-size:19px;}
+.first-question-person strong,.first-question-person small {display:block;}
+.first-question-person small {color:var(--muted);font-size:14px;}
+.first-gift-own {display:flex;align-items:flex-start;gap:9px;}
+.first-gift-own .field {flex:1;min-width:0;}
+.first-gift-own > button {margin-top:24px;min-height:50px;padding-inline:17px;}
+.first-gift-ideas {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 8px;}
+.first-gift-ideas button {padding:0;border:1.5px solid var(--line);border-radius:16px;overflow:hidden;background:#fff;color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+.first-gift-ideas img {display:block;width:100%;aspect-ratio:1.35;object-fit:cover;}
+.first-gift-ideas span {display:grid;gap:2px;padding:9px 11px 11px;}
+.first-gift-ideas strong {font-size:14px;line-height:1.25;}
+.first-gift-ideas small {font-size:13px;color:var(--muted);}
+.auth-providers {margin-top:20px;}
+.auth-by-email {margin-top:0;}
+.ideas-discovery-caption p {margin:3px 0 0;font-size:13px;line-height:1.4;color:var(--muted);}
+@media (prefers-reduced-motion:reduce) {
+  .form-more-toggle svg,.home-budget-calm svg,.budget-line-toggle > svg {transition:none;}
+}
+/* The first questions sit outside a sheet but use the same controls. */
+.guided-stage .control {min-height:50px;font-size:16px;font-weight:500;}
+.guided-stage .person-select-wrap {position:relative;}
+.guided-stage .person-select-wrap select {appearance:none;padding-right:38px;}
+.guided-stage .person-select-wrap svg {position:absolute;right:13px;top:50%;transform:translateY(-50%);pointer-events:none;}
+.guided-stage p.field-error {margin:6px 2px 0;font-size:13px;line-height:1.4;color:var(--error);}
+.guided-stage p.field-help {margin:7px 2px 0;font-size:13px;line-height:1.4;}
+.guided-stage p.field-label {margin:16px 0 9px;font-size:14px;}
+.first-gift-ideas button {display:flex;flex-direction:column;align-items:stretch;}
+
+/* ---- Small fixes found on a phone ---- */
+.sheet .sheet-cta {background:linear-gradient(rgba(255,255,255,0),#fff 14px);box-shadow:0 40px 0 #fff;}
+.sheet .occasion-picker-content {max-height:none;overflow:visible;}
+.sheet .occasion-picker-content .gift-picker-ideas {max-height:none;overflow:visible;}
+.occasion-recipient-row .person-avatar {flex:0 0 40px;width:40px;height:40px;border-radius:13px;font-size:16px;}
+.settings-reminder-options .settings-switch-row {min-height:52px;padding:0 16px;}
+.settings-reminder-options .settings-switch-row + .settings-switch-row {border-top:1px solid var(--line);}
+.settings-reminder-options input {width:20px;height:20px;margin:0;flex:none;accent-color:#7f66a5;}
+.person-compact-header {justify-content:flex-start;}
+.person-compact-header .person-profile-heading {flex:1;min-width:0;}
+.person-detail .person-compact-header .person-profile-identity {display:block;margin:0 0 7px;text-align:left;}
+.person-detail .person-compact-header .person-profile-identity h1 {margin:0;text-align:left;}
+.person-detail .person-compact-header .person-profile-birthday {max-width:none;padding-inline:12px;display:inline-flex;align-items:center;margin:0;left:auto;}
+.person-editor-form .person-birthday-fields.is-short {grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)!important;}
+
+/* The caption gained a price line, so the card gives that height back:
+   a message with Undo must still fit between the reactions and the menu. */
+.app-main-ideas .ideas-discover .ideas-discovery-card {width:min(300px,calc(100% - 64px),max(180px,calc(100dvh - var(--discover-stage-top,240px) - 338px)));}
+.ideas-discover .ideas-discovery-caption {padding-bottom:11px;}
+.ideas-discover .ideas-discovery-caption p {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.app-toast:has(.app-toast-action) {padding-block:6px;}
+@media (max-height:710px) {
+  .app-main-ideas .ideas-discover .ideas-discovery-card {width:min(270px,calc(100% - 64px),max(158px,calc(100dvh - var(--discover-stage-top,240px) - 338px)));}
+}
+@media (min-width:680px) and (min-height:780px) {
+  .app-main-ideas .ideas-discover .ideas-discovery-card {width:min(370px,calc(100% - 64px),max(285px,calc(100dvh - var(--discover-stage-top,240px) - 322px)));}
+}

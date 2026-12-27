@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { t } from "../utils/format";
 import { ArrowRight, Heart, X } from "lucide-react";
 import blanket from "../assets/discovery/blanket-hires.jpg";
 import romantic from "../assets/events/cover-romantic.jpg";
@@ -28,10 +29,10 @@ export function HomeInspiration() {
       <Link to="/ideas" data-ph="home-explore-ideas"
         className="home-inspiration-link home-inspiration-taparea">
         <div className="home-inspiration-copy">
-          <h2 id="home-inspiration-title">Need inspiration?</h2>
-          <p>We’ve collected gift ideas for every occasion.</p>
+          <h2 id="home-inspiration-title">{t("Need inspiration?","Нужны идеи?")}</h2>
+          <p>{t("We’ve collected gift ideas for every event.","Мы собрали идеи подарков для любого события.")}</p>
           <span className="home-inspiration-cta">
-            Explore ideas <ArrowRight size={16} aria-hidden="true"/>
+            {t("Explore ideas","Смотреть идеи")} <ArrowRight size={16} aria-hidden="true"/>
           </span>
         </div>
         <div ref={visual} data-played={played}
