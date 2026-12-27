@@ -124,7 +124,7 @@ export function EventDetail() {
           <header className="event-identity">
             <h1>{event.name}</h1>
           </header>
-          {(budgetsEnabled || isGroup || event.people.length === 0) && <div className="event-summary" aria-label={t("Event summary","Сводка события")}>
+          {(isGroup || budgetsEnabled && event.people.length > 0) && <div className="event-summary" aria-label={t("Event summary","Сводка события")}>
             {isGroup && (
               <div className="event-summary-recipients">
                 <div className="event-recipient-summary" aria-label={peopleCount}>
@@ -149,7 +149,7 @@ export function EventDetail() {
               </div>
             )}
 
-            {budgetsEnabled && <div className="event-summary-budget">
+            {budgetsEnabled && event.people.length > 0 && <div className="event-summary-budget">
               <BudgetLine planned={total(gifts)} paid={bought(gifts)} limit={hasLimit ? eventBudget(event) : undefined} label={t("Event budget","Бюджет события")}/>
             </div>}
           </div>}

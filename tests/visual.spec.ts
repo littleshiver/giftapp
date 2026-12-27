@@ -624,6 +624,8 @@ test("Notifications float 8–16px above navigation and never collide with Disco
     await page.goto("/#/ideas");
     await page.getByRole("button", {name:"Dislike idea"}).click();
     await expect(page.locator(".app-toast")).toBeVisible();
+    // Measure the resting place, not a frame of the entrance.
+    await page.locator(".app-toast").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const metrics = await page.evaluate(() => {
       const nav = document.querySelector(".bottom-nav")!.getBoundingClientRect();
       const toast = document.querySelector(".app-toast")!.getBoundingClientRect();

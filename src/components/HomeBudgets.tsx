@@ -17,7 +17,7 @@ export function HomeBudgets({ data }: { data: AppData }) {
   // Open on the month that matters: this one, or the month of the nearest event.
   const [monthOffset, setMonthOffset] = useState(() => {
     const next = data.events.map(event => event.date).filter(value => value >= today()).sort()[0];
-    if (!next || monthSummary(data, today().slice(0, 7)).events.length) return 0;
+    if (!next) return 0;
     const [nextYear, nextMonth] = next.split("-").map(Number);
     return (nextYear - year) * 12 + nextMonth - baseMonth;
   });

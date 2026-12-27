@@ -473,6 +473,7 @@ test("empty and filled previews never overwrite personal storage or photo data",
   await page.goto("/#/");
   await expect(page.getByText("Mira's birthday", { exact: true }).first()).toBeVisible();
   await page.getByRole("link", { name: /Mira's birthday/ }).click();
+  await expect(page.locator(".event-overview")).toBeVisible();
   await expect(page.locator(".demo-product-sprite").first()).toBeVisible();
 
   // Real source sheet must decode. The first populated event uses three images.
