@@ -8,7 +8,9 @@ import {
   type ReactNode,
   type ComponentProps,
 } from "react";
+import { createPortal } from "react-dom";
 import { X, Gift } from "lucide-react";
+import { useLayer } from "../utils/layers";
 export function Button({
   variant = "primary",
   className = "",
@@ -18,20 +20,29 @@ export function Button({
 }) {
   return <button className={`button-${variant} ${className}`} {...props} />;
 }
+/** One message under the control it belongs to; focus moves there on submit. */
+export function FieldError({ id, children }: { id?: string; children?: string }) {
+  return children ? <p className="field-error" id={id} role="alert">{children}</p> : null;
+}
 export function Field({
   label,
+  error,
   children,
 }: {
   label: string;
-  children: ReactElement<{ id?: string }>;
+  error?: string;
+  children: ReactElement<{ id?: string; "aria-invalid"?: boolean; "aria-describedby"?: string }>;
 }) {
   const id = useId();
   return (
-    <div className="field">
+    <div className={`field ${error ? "has-error" : ""}`}>
       <label className="field-label" htmlFor={id}>
         {label}
       </label>
-      {cloneElement(children, { id })}
+      {cloneElement(children, error
+        ? { id, "aria-invalid": true, "aria-describedby": `${id}-error` }
+        : { id })}
+      <FieldError id={`${id}-error`}>{error}</FieldError>
     </div>
   );
 }
@@ -56,6 +67,7 @@ export function Sheet({
 }) {
   const ref = useRef<HTMLElement>(null),
     titleId = useId();
+  const isTop = useLayer(() => { if (!busy) onClose(); });
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null,
       overflow = document.body.style.overflow;
@@ -71,8 +83,8 @@ export function Sheet({
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !busy) {
-        // A nested image crop owns Escape; do not discard the underlying editor.
-        if (document.querySelector(".photo-crop-layer") && !ref.current?.closest(".photo-crop-layer")) return;
+        // A nested sheet (photo crop, a question) owns Escape while it is open.
+        if (!isTop()) return;
         e.preventDefault();
         onClose();
       }
@@ -127,5 +139,33 @@ export function Sheet({
         {children}
       </section>
     </div>
+  );
+}
+
+export interface ConfirmRequest {
+  title: string;
+  text: string;
+  confirmLabel: string;
+  danger?: boolean;
+}
+/** A question above any other sheet. Replaces the browser's own confirm(). */
+export function ConfirmSheet({ title, text, confirmLabel, danger, onAnswer }: ConfirmRequest & {
+  onAnswer: (yes: boolean) => void;
+}) {
+  return createPortal(
+    <div className="question-layer">
+      <Sheet title={title} onClose={() => onAnswer(false)}>
+        <p className="question-text">{text}</p>
+        <div className="question-actions">
+          <Button type="button" className={danger ? "button-danger-solid" : ""} onClick={() => onAnswer(true)}>
+            {confirmLabel}
+          </Button>
+          <Button type="button" variant="secondary" onClick={() => onAnswer(false)}>
+            {t("Cancel", "Отмена")}
+          </Button>
+        </div>
+      </Sheet>
+    </div>,
+    document.body,
   );
 }

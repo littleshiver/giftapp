@@ -1,3 +1,4 @@
+import { t } from "../utils/format";
 import { getFirebaseAuth } from "./firebase";
 
 /**
@@ -111,10 +112,39 @@ const messages: Record<string, string> = {
   "auth/password-does-not-meet-requirements": "Choose a stronger password.",
 };
 
+const messagesRu: Record<string, string> = {
+  "auth/wrong-password": "Неверная почта или пароль.",
+  "auth/user-not-found": "Неверная почта или пароль.",
+  "auth/invalid-credential": "Неверная почта или пароль.",
+  "auth/invalid-login-credentials": "Неверная почта или пароль.",
+  "auth/invalid-email": "Проверьте адрес почты.",
+  "auth/email-already-in-use": "Аккаунт с этой почтой уже есть. Попробуйте войти.",
+  "auth/weak-password": "Пароль должен быть не короче 6 символов.",
+  "auth/too-many-requests": "Слишком много попыток. Подождите немного и попробуйте снова.",
+  "auth/network-request-failed": "Нет связи. Проверьте интернет и попробуйте ещё раз.",
+  "auth/popup-blocked": "Браузер заблокировал окно входа. Разрешите всплывающие окна и попробуйте ещё раз.",
+  "auth/account-exists-with-different-credential": "Эта почта привязана к другому способу входа. Используйте его.",
+  "auth/operation-not-allowed": "Этот способ входа пока не включён.",
+  "auth/unauthorized-domain": "С этого сайта пока нельзя войти.",
+  "auth/requires-recent-login": "Для безопасности войдите заново и повторите.",
+  "auth/invalid-new-email": "Проверьте новый адрес почты.",
+  "auth/email-change-needs-verification": "Сначала подтвердите свою почту.",
+  "auth/user-disabled": "Этот аккаунт недоступен.",
+  "auth/password-does-not-meet-requirements": "Выберите пароль посложнее.",
+};
+
 /** Returns null for user-cancelled flows, which need no message. */
 export function authErrorMessage(err: unknown): string | null {
   const code = (err as { code?: string })?.code ?? "";
   if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request")
     return null;
-  return messages[code] ?? "Something went wrong. Please try again.";
+  return t(messages[code] ?? "Something went wrong. Please try again.",
+    messagesRu[code] ?? "Что-то пошло не так. Попробуйте ещё раз.");
+}
+/** The form field an error belongs to, if any. */
+export function authErrorField(err: unknown): "email" | "password" | null {
+  const code = (err as { code?: string })?.code ?? "";
+  if (["auth/invalid-email", "auth/email-already-in-use"].includes(code)) return "email";
+  if (/password|credential|user-not-found/.test(code) && !code.includes("different")) return "password";
+  return null;
 }

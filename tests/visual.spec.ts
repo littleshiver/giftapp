@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
-import { seed, fixture } from "./fixtures";
+import { fixture, seed, showIdeasFeed } from "./fixtures";
 for (const width of [320, 375, 390, 430])
   test(`responsive layouts and interactions at ${width}px`, async ({
     page,
@@ -22,7 +22,8 @@ for (const width of [320, 375, 390, 430])
     const shots = [
       ["home", "/"],
       ["calendar", "/events"],
-      ["reminders", "/events?mode=reminders"],
+      ["reminders", "/settings/reminders"],
+      ["holidays", "/settings/holidays"],
       ["event", "/events/e1"],
       ["people", "/people"],
       ["person", "/people/p1"],
@@ -37,10 +38,10 @@ for (const width of [320, 375, 390, 430])
       if (name === "home") {
         // Visual regression anchors: these are approved UX constraints.
         await expect(page.locator(".home-greeting")).toContainText("Hi, Polina");
-        await expect(page.locator(".focus-wave")).toBeVisible();
+        await expect(page.locator(".home-event")).toHaveCount(3);
         await expect(page.locator(".home-heading .compact-budget")).toHaveCount(0);
         const positions = await page.evaluate(() => {
-          const card = document.querySelector(".focus-card")?.getBoundingClientRect();
+          const card = document.querySelector(".home-events")?.getBoundingClientRect();
           const budget = document.querySelector(".home-budget-section")?.getBoundingClientRect();
           return { cardBottom: card?.bottom ?? 0, budgetTop: budget?.top ?? 0 };
         });
@@ -115,90 +116,32 @@ test("preview empty and filled mobile screenshots", async ({ page }, testInfo) =
   await page.goto("/#/settings/developer");
   await page.getByRole("button", { name: "Filled", exact: true }).click();
   await page.goto("/#/");
-  await expect(page.locator(".demo-product-sprite").first()).toBeVisible();
-  const occasionChips = page.locator(".upcoming-track .occasion-chip");
-  await expect(occasionChips).toHaveCount(5);
-  // Exact standalone assets, not an atlas. Every image has the same square
-  // source bounds and occupies exactly the white tile's content box.
-  await occasionChips.locator("img.occ-illustration").evaluateAll((images) =>
+  const events = page.locator(".home-event");
+  await expect(events).toHaveCount(4);
+  // Exact standalone assets, not an atlas: sharp, square and centered in the tile.
+  await events.locator("img.occ-illustration").evaluateAll((images) =>
     Promise.all(images.map((img) => (img as HTMLImageElement).decode())),
   );
-  const uiChecks = await occasionChips.evaluateAll((elements) =>
-    elements.map((element) => {
-      const bg = getComputedStyle(element).getPropertyValue("--event-start").trim();
-      const icon = element.querySelector("img.occ-illustration") as HTMLImageElement | null;
-      const base = element.querySelector(".occ-thumb") as HTMLElement;
-      const iconRect = icon?.getBoundingClientRect();
-      const baseRect = base.getBoundingClientRect();
-      const timer = element.querySelector(".occ-count")!.getBoundingClientRect();
-      const name = element.querySelector(".occ-name")!.getBoundingClientRect();
-      return {
-        bg,
-        iconSrc: icon?.currentSrc ?? "",
-        iconKind: icon?.dataset.artKind ?? "",
-        naturalWidth: icon?.naturalWidth ?? 0,
-        naturalHeight: icon?.naturalHeight ?? 0,
-        iconBase: getComputedStyle(base).backgroundColor,
-        centered: !!iconRect &&
-          Math.abs(iconRect.left - baseRect.left) <= 1 &&
-          Math.abs(iconRect.top - baseRect.top) <= 1 &&
-          Math.abs(iconRect.width - baseRect.width) <= 1 &&
-          Math.abs(iconRect.height - baseRect.height) <= 1,
-        overlap: timer.bottom > name.top + 1 && timer.left < name.right && timer.right > name.left,
-      };
-    }),
-  );
-  expect(new Set(uiChecks.map((item) => item.bg)).size).toBe(4);
-  expect(uiChecks.map((item) => item.iconKind))
-    .toEqual(["birthday", "new-year", "romantic", "celebration", "celebration"]);
-  expect(uiChecks.every((item) =>
-    item.iconSrc.includes(".png") &&
-    item.naturalWidth === 540 && item.naturalHeight === 540 &&
-    item.centered && item.iconBase === "rgb(255, 255, 255)" &&
-    !item.overlap,
-  )).toBe(true);
-  await expect(page.locator(".home-heading")).not.toContainText("Today");
+  const art = await events.evaluateAll((elements) => elements.map((element) => {
+    const icon = element.querySelector("img.occ-illustration") as HTMLImageElement;
+    const tile = element.querySelector(".home-event-art") as HTMLElement;
+    const a = icon.getBoundingClientRect(), b = tile.getBoundingClientRect();
+    return {
+      tone: getComputedStyle(tile).backgroundColor, kind: icon.dataset.artKind, source: icon.naturalWidth,
+      centered: Math.abs((a.left + a.right) - (b.left + b.right)) <= 2 && Math.abs((a.top + a.bottom) - (b.top + b.bottom)) <= 2,
+    };
+  }));
+  expect(new Set(art.map((item) => item.tone)).size).toBe(4);
+  expect(art.map((item) => item.kind)).toEqual(["birthday", "new-year", "romantic", "celebration"]);
+  expect(art.every((item) => item.source === 540 && item.centered)).toBe(true);
+  await expect(page.locator(".home-events-more")).toBeVisible();
   await expect(page.locator(".home-heading")).not.toContainText("November");
   await expect(page.locator(".home-wordmark")).toBeVisible();
   await expect(page.locator(".home-month-budget-card")).toHaveCount(1);
-  await expect(page.locator(".home-inspiration")).toBeVisible();
-  await expect(page.locator(".focus-gifts .status-tag")).toHaveCount(0);
-  await expect(page.locator(".focus-gifts .gift-status-icon.is-bought").first()).toBeVisible();
-  // The headline and product rail share one inset; never float out of alignment.
-  const layout = await page.evaluate(() => {
-    const left = (selector: string) =>
-      document.querySelector(selector)?.getBoundingClientRect().left ?? -1;
-    return {
-      chip: left(".upcoming-track .occasion-chip"),
-      focus: left(".focus-card"),
-      title: left(".focus-head h2"),
-      product: left(".focus-gifts .product-card"),
-    };
-  });
-  // Feature is truly edge-to-edge, unlike inset Coming up cards.
-  expect(layout.focus).toBeGreaterThanOrEqual(-1);
-  expect(layout.focus).toBeLessThanOrEqual(1);
-  expect(layout.chip - layout.focus).toBeGreaterThan(15);
-  expect(layout.chip - layout.focus).toBeLessThan(25);
-  // Heading and image strip should still share the same inner content inset.
-  expect(Math.abs(layout.title - layout.product), JSON.stringify(layout)).toBeLessThan(3);
-  const firstTone = await page.locator(".focus-card")
-    .evaluate((el) => getComputedStyle(el).getPropertyValue("--event-start").trim());
+  // The Ideas feed stays out of the way until the catalog is big enough.
+  await expect(page.locator(".home-inspiration")).toHaveCount(0);
   await page.screenshot({
     path: `${directory}/home-filled-390.png`,
-    fullPage: true, animations: "disabled",
-  });
-  await page.getByRole("button", { name: /New Year/ }).click();
-  await expect(page.locator(".focus-head h2")).toHaveText("New Year");
-  const selectedTone = await page.locator(".occasion-chip.is-selected")
-    .evaluate((el) => getComputedStyle(el).getPropertyValue("--event-start").trim());
-  const focusTone = await page.locator(".focus-card")
-    .evaluate((el) => getComputedStyle(el).getPropertyValue("--event-start").trim());
-  expect(focusTone).toBe(selectedTone);
-  expect(focusTone).not.toBe(firstTone);
-  await expect(page.locator(".focus-gifts .status-tag")).toHaveCount(0);
-  await page.screenshot({
-    path: `${directory}/home-filled-newyear-390.png`,
     fullPage: true, animations: "disabled",
   });
 
@@ -206,7 +149,7 @@ test("preview empty and filled mobile screenshots", async ({ page }, testInfo) =
   await page.goto("/#/settings/developer");
   await page.getByRole("button", { name: "Empty", exact: true }).click();
   await page.goto("/#/");
-  await expect(page.getByText("Add your first occasion to start planning.")).toBeVisible();
+  await expect(page.getByText("No upcoming events")).toBeVisible();
   await page.screenshot({
     path: `${directory}/home-empty-390.png`,
     fullPage: true, animations: "disabled",
@@ -265,22 +208,11 @@ test("gallery shows four sharp independent centered occasion illustrations", asy
   expect(alpha.every((a) => a.corner === 0 && a.center > 220)).toBe(true);
 });
 
-test("selected occasion animates unless reduced motion is requested", async ({ page }) => {
+test("consent bar is thin, waits for the first gift and never covers the page end", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await seed(page);
-  await page.goto("/#/settings");
-  await page.goto("/#/settings/developer");
-  await page.getByRole("button", { name: "Filled", exact: true }).click();
-  await page.goto("/#/");
-  await page.getByRole("button", { name: /New Year/ }).click();
-  await expect(page.locator(".focus-head h2")).toHaveText("New Year");
-  const animated = await page.locator(".focus-card")
-    .evaluate((el) => getComputedStyle(el).animationName);
-  expect(animated).toContain("givvy-featured-change");
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const reduced = await page.locator(".focus-card")
-    .evaluate((el) => getComputedStyle(el).animationName);
-  expect(reduced).toBe("none");
+  await seed(page, { ...fixture(), gifts: [], ideas: [] });
+  await expect(page.locator(".home-event").first()).toBeVisible();
+  await expect(page.locator(".consent-banner")).toHaveCount(0);
 });
 
 test("calendar QA: four occasions, chosen date and quiet month", async ({ page }, testInfo) => {
@@ -333,7 +265,7 @@ test("calendar QA: four occasions, chosen date and quiet month", async ({ page }
   });
 });
 
-test("Events screen: date-first cards and equal-width Calendar/Reminders switch", async ({ page }) => {
+test("Events screen: date-first cards and a calendar with no extra switch", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seed(page);
   await page.goto("/#/events");
@@ -341,18 +273,8 @@ test("Events screen: date-first cards and equal-width Calendar/Reminders switch"
   const textOrder = await card.locator(".calendar-event-body").evaluate((body) =>
     Array.from(body.children).map((el) => el.className || el.tagName.toLowerCase()));
   expect(textOrder).toEqual(["calendar-event-date", "strong"]);
-  const measure = await page.locator(".events-mode-row").evaluate((row) => {
-    const outer = row.getBoundingClientRect();
-    const tabs = row.querySelector(".pill-tabs")!.getBoundingClientRect();
-    const buttons = Array.from(row.querySelectorAll(".pill-tab")).map((b) => b.getBoundingClientRect());
-    return { container: outer.width, group: tabs.width, buttons: buttons.map((b) => b.width) };
-  });
-  expect(Math.abs(measure.container - measure.group)).toBeLessThan(1);
-  expect(Math.abs(measure.buttons[0] - measure.buttons[1])).toBeLessThan(1);
-  await page.getByRole("button", { name: "Reminders", exact: true }).click();
-  await expect(page.locator(".month-block").first()).toBeVisible();
-  await expect(page.locator(".reminders-month .section-note")).toHaveCount(0);
-  await expect(page.locator(".reminder-event")).toHaveCount(3);
+  await expect(page.locator(".calendar-card")).toBeVisible();
+  await expect(page.locator(".events-mode-row, .reminder-event")).toHaveCount(0);
 });
 
 test("shared gift card stays consistent in group occasions and the saved-idea picker", async ({ page }, testInfo) => {
@@ -375,12 +297,11 @@ test("shared gift card stays consistent in group occasions and the saved-idea pi
     await page.getByRole("button", { name: "Create", exact: true }).click();
     await page.getByRole("button", { name: "Add gift" }).click();
 
-    await page.getByRole("dialog", { name: "Choose recipient" })
+    await page.getByRole("dialog", { name: "Who is the gift for?" })
       .getByRole("button", { name: "Anna" }).click();
     const chooser = page.getByRole("dialog", { name: "Gift for Anna" });
-    await expect(chooser.getByRole("button",{name:/Saved ideas/})).toBeVisible();
-    await expect(chooser.getByRole("button",{name:/From Givvy/})).toBeVisible();
-    await expect(chooser.locator(".gift-card.is-idea")).toHaveCount(1);
+    await expect(chooser.getByRole("region",{name:"Ideas from Givvy"})).toBeVisible();
+    await expect(chooser.getByRole("region",{name:"Your ideas"}).locator(".gift-card.is-idea")).toHaveCount(1);
     await expect(chooser.locator(".gift-status-icon")).toHaveCount(0);
     await expect(chooser.getByRole("button", { name: "Use idea Ceramic mug" })).toBeVisible();
     await page.screenshot({
@@ -459,7 +380,7 @@ test("Variant C profile with portrait and preferences at mobile widths", async (
     await expect(page.locator(".person-profile-panel")).toContainText("Mira");
     await expect(page.locator(".person-guidance-positive")).toBeVisible();
     await expect(page.locator(".person-guidance-negative")).toBeVisible();
-    await expect(page.locator(".person-ideas .gift-card")).toHaveCount(1);
+    await expect(page.getByRole("region",{name:"Ideas",exact:true}).locator(".gift-card")).toHaveCount(1);
     const measures = await cover.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const panel = document.querySelector(".person-profile-panel")!.getBoundingClientRect();
@@ -508,10 +429,9 @@ test("Gifted history uses the same gift card and stays compact on mobile", async
   for (const width of [320,390]) {
     await page.setViewportSize({width,height:844});
     await page.goto("/#/people/p1");
-    await page.getByRole("button",{name:"Gifted",exact:true}).click();
-    await expect(page.locator(".person-gift-collection .gift-card")).toHaveCount(1);
-    await expect(page.getByRole("button",{name:"View gift Scented candle"})).toBeVisible();
-    await expect(page.locator(".person-gift-collection button.gift-status-icon")).toHaveCount(0);
+    const given=page.getByRole("region",{name:"Given",exact:true});
+    await expect(given.locator(".gift-card")).toHaveCount(1);
+    await expect(given.getByRole("button",{name:"View gift Scented candle"})).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
     await page.screenshot({
@@ -524,6 +444,7 @@ test("Gifted history uses the same gift card and stays compact on mobile", async
 test("Discover / Saved and both standard sheets are mobile-safe at 320 and 390", async ({ page }, testInfo) => {
   const directory = testInfo.outputPath("screenshots");
   await mkdir(directory, { recursive: true });
+  await showIdeasFeed(page);
   await seed(page);
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -573,12 +494,12 @@ test("Discover / Saved and both standard sheets are mobile-safe at 320 and 390",
 test("Discover reactions stay above bottom navigation, even on short phones with filters", async ({ page }, testInfo) => {
   const directory = testInfo.outputPath("screenshots");
   await mkdir(directory, { recursive: true });
+  await showIdeasFeed(page);
   await seed(page);
   for (const viewport of [{width:320,height:667}, {width:390,height:844}, {width:430,height:932}]) {
     await page.setViewportSize(viewport);
     await page.goto("/#/ideas");
     await page.getByRole("button", { name: "Discover", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Create", exact: true })).toHaveCount(0);
     const metrics = await page.evaluate(async () => {
       const image = document.querySelector(".ideas-discovery-photo") as HTMLImageElement;
       await image.decode();
@@ -608,6 +529,7 @@ test("Discover reactions stay above bottom navigation, even on short phones with
 test("Four active filters scroll sideways instead of wrapping or pushing Discover beneath the nav", async ({page}, testInfo) => {
   const dir = testInfo.outputPath("screenshots");
   await mkdir(dir, {recursive:true});
+  await showIdeasFeed(page);
   await seed(page);
   await page.setViewportSize({width:320,height:667});
   await page.goto("/#/ideas");
@@ -619,7 +541,7 @@ test("Four active filters scroll sideways instead of wrapping or pushing Discove
   await sheet.getByRole("combobox",{name:"Budget"}).selectOption("mid");
   await sheet.getByRole("button",{name:"Apply filters"}).click();
   await expect(page.locator(".ideas-filter-chip")).toHaveCount(4);
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Ceramic mug");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Ceramic mug");
   const geometry = await page.evaluate(() => {
     const toolbar = document.querySelector(".ideas-filter-toolbar")!.getBoundingClientRect();
     const chipsEl = document.querySelector(".ideas-active-filters") as HTMLElement;
@@ -646,6 +568,7 @@ test("Four active filters scroll sideways instead of wrapping or pushing Discove
 });
 
 test("Discover color field is full bleed, curved and mat-framed at phone widths", async ({page}) => {
+  await showIdeasFeed(page);
   await seed(page);
   for(const viewport of [{width:320,height:667}, {width:390,height:844}, {width:430,height:932}]) {
     await page.setViewportSize(viewport);
@@ -694,12 +617,15 @@ test("Discover color field is full bleed, curved and mat-framed at phone widths"
 });
 
 test("Notifications float 8–16px above navigation and never collide with Discover reactions", async ({page}) => {
+  await showIdeasFeed(page);
   await seed(page);
   for (const viewport of [{width:320,height:667}, {width:390,height:844}]) {
     await page.setViewportSize(viewport);
     await page.goto("/#/ideas");
     await page.getByRole("button", {name:"Dislike idea"}).click();
     await expect(page.locator(".app-toast")).toBeVisible();
+    // Measure the resting place, not a frame of the entrance.
+    await page.locator(".app-toast").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const metrics = await page.evaluate(() => {
       const nav = document.querySelector(".bottom-nav")!.getBoundingClientRect();
       const toast = document.querySelector(".app-toast")!.getBoundingClientRect();
@@ -717,6 +643,7 @@ test("Notifications float 8–16px above navigation and never collide with Disco
 
 test("Discover nav has no separate gradient fade, while Home retains it", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await showIdeasFeed(page);
   await seed(page);
   await page.goto("/#/ideas");
   await expect(page.getByRole("button", { name: "Discover" })).toBeVisible();
@@ -737,39 +664,28 @@ test("Collapsed Home greeting also collapses its header spacing", async ({ page 
 });
 
 
-test("Home wave is a single curved shape, budget precedes Inspiration with generous spacing", async ({ page }) => {
+test("Home keeps clear spacing between events, budget and Inspiration", async ({ page }) => {
+  await showIdeasFeed(page);
   await seed(page);
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/#/");
     const geometry = await page.evaluate(() => {
       const bounds = (s: string) => document.querySelector(s)!.getBoundingClientRect();
-      const label = bounds(".home-inspiration-copy");
-      const cards = bounds(".home-inspiration-visual");
-      const inspiration = bounds(".home-inspiration");
-      const budget = bounds(".home-budget-section");
-      const upcoming = bounds(".upcoming-track");
-      const featured = bounds(".focus-card");
       return {
-        copyRight: label.right,
-        visualLeft: cards.left,
-        inspirationTop: inspiration.top,
-        budgetBottom: budget.bottom,
-        upcomingBottom: upcoming.bottom,
-        featuredTop: featured.top,
-        overflow: document.documentElement.scrollWidth - innerWidth
+        copyRight: bounds(".home-inspiration-copy").right,
+        visualLeft: bounds(".home-inspiration-visual").left,
+        inspirationTop: bounds(".home-inspiration").top,
+        budgetTop: bounds(".home-budget-section").top,
+        budgetBottom: bounds(".home-budget-section").bottom,
+        eventsBottom: bounds(".home-events").bottom,
+        overflow: document.documentElement.scrollWidth - innerWidth,
       };
     });
     expect(geometry.overflow).toBeLessThanOrEqual(1);
     expect(geometry.visualLeft).toBeGreaterThanOrEqual(geometry.copyRight - 2);
     expect(geometry.inspirationTop - geometry.budgetBottom).toBeGreaterThanOrEqual(40);
-    // The featured wave is now deliberately closer to Coming up.
-    expect(geometry.featuredTop - geometry.upcomingBottom).toBeGreaterThanOrEqual(-3);
-    expect(geometry.featuredTop - geometry.upcomingBottom).toBeLessThanOrEqual(24);
-    const wave = await page.locator(".focus-wave path").getAttribute("d");
-    expect(wave).toContain("M0 48");
-    expect(wave).toContain("L400 456");
-    await expect(page.locator(".focus-bottom-wave")).toHaveCount(0);
+    expect(geometry.budgetTop - geometry.eventsBottom).toBeGreaterThanOrEqual(16);
     await expect(page.locator(".home-inspiration .home-swipe-card")).toHaveCount(3);
   }
 });
@@ -831,8 +747,9 @@ test("Budget numbers share a baseline and month icon is vertically centered", as
 });
 
 
-test("Inspiration copy stays in its own three-line column at Pixel-like mobile width", async ({ page }) => {
+test("Inspiration copy stays in its own short column at Pixel-like mobile width", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await showIdeasFeed(page);
   await seed(page);
   await page.goto("/#/");
   const metrics = await page.evaluate(() => {
@@ -843,101 +760,61 @@ test("Inspiration copy stays in its own three-line column at Pixel-like mobile w
     const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
     return { lines: copy.height / lineHeight, right: copy.right, artLeft: art.left };
   });
-  expect(metrics.lines).toBeGreaterThanOrEqual(2.8);
+  expect(metrics.lines).toBeGreaterThanOrEqual(1.8);
   expect(metrics.lines).toBeLessThanOrEqual(3.2);
   expect(metrics.right).toBeLessThanOrEqual(metrics.artLeft);
 });
 
 
-test("In-app guide stays inside 320px and Pixel viewports while using real screens", async ({ page }) => {
-  page.setDefaultTimeout(7000);
+test("Both first questions stay inside 320px and Pixel viewports", async ({ page }) => {
   for (const viewport of [{ width: 320, height: 667 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
     await page.goto("/#/settings");
     await page.goto("/#/onboarding?preview=1");
-    const check = async () => {
-      const result = await page.evaluate(() => {
-        const coach = document.querySelector(".tour-coach")?.getBoundingClientRect();
-        return {
-          document: document.documentElement.scrollWidth,
-          viewport: innerWidth,
-          coachLeft: coach?.left,
-          coachRight: coach?.right,
-        };
-      });
-      expect(result.document).toBeLessThanOrEqual(result.viewport + 1);
-      if (result.coachLeft !== undefined) {
-        expect(result.coachLeft).toBeGreaterThanOrEqual(0);
-        expect(result.coachRight).toBeLessThanOrEqual(viewport.width + 1);
-      }
-    };
-    await check();
-    await page.getByRole("button", { name: "Start guided tour" }).click();
-    await expect(page.locator(".home-heading > .home-brandbar")).toBeVisible();
-    await check();
-    await page.getByRole("button", { name: "Create", exact: true }).click();
-    await page.getByRole("button", { name: "Add person", exact: true }).click();
-    await page.getByLabel("Name", { exact: true }).fill("Lee");
-    await page.getByRole("combobox",{name:"Birth month"}).selectOption("05");
-    await page.getByRole("combobox",{name:"Birth day"}).selectOption("14");
-    await page.getByRole("button", { name: "Save person" }).click();
-    await expect(page.locator(".person-profile-hero")).toBeVisible();
-    await check();
-    await page.getByRole("region", { name: "Givvy walkthrough" })
-      .getByRole("button", { name: "Let\'s find an idea" }).click();
-    await expect(page.locator(".ideas-discovery-card")).toBeVisible();
-    await check();
-    await page.getByRole("button", { name: "Like idea", exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Lee" }).click();
-    await expect(page.locator(".calendar-event-card[data-guided-event=true]")).toBeVisible();
-    await check();
-    await page.locator(".calendar-event-card[data-guided-event=true]").click();
-    await expect(page.locator(".event-overview")).toBeVisible();
-    await check();
-    await page.getByRole("region", { name: "Givvy walkthrough" })
-      .getByRole("button", { name: "Exit tutorial preview" }).click();
-    await expect(page.locator(".tour-coach")).toHaveCount(0);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    expect(await fits()).toBe(true);
+    const next = await page.getByRole("button", { name: "Next", exact: true }).boundingBox();
+    expect(next!.y + next!.height).toBeLessThanOrEqual(viewport.height);
+    await page.getByRole("textbox", { name: "Name" }).fill("Lee");
+    await page.getByRole("combobox", { name: "Birth month" }).selectOption("05");
+    await page.getByRole("combobox", { name: "Birth day" }).selectOption("14");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator(".first-gift-ideas button")).toHaveCount(4);
+    expect(await fits()).toBe(true);
   }
 });
 
-test("Person editor aligns photo first, compact birthday row and consistent fields at 320/390", async ({page}) => {
+test("Person editor is two short questions; details open on request at 320/390", async ({page}) => {
+  await seed(page);
   for (const viewport of [{width:320,height:667},{width:390,height:844}]) {
     await page.setViewportSize(viewport);
-    await page.goto("/#/settings");
-    await page.goto("/#/onboarding?preview=1");
-    await page.getByRole("button",{name:"Start guided tour"}).click();
+    await page.goto("/#/people");
     await page.getByRole("button",{name:"Create",exact:true}).click();
     await page.getByRole("button",{name:"Add person",exact:true}).click();
     const dialog=page.getByRole("dialog",{name:"Add person"});
     await expect(dialog.getByLabel("Notes",{exact:true})).toHaveCount(0);
-    await expect(dialog.locator(".person-photo-placeholder")).toBeVisible();
-    await expect(dialog.locator(".person-photo-placeholder")).toHaveText("");
+    await expect(dialog.getByLabel("Birth year")).toBeHidden();
+    await expect(dialog.getByLabel("Good gifts")).toBeHidden();
     const geometry=await dialog.evaluate((el)=>{
       const rect=(selector:string)=>el.querySelector(selector)!.getBoundingClientRect();
-      const month=rect('select[name="birthMonth"]');
-      const day=rect('select[name="birthDay"]');
-      const year=rect('input[name="birthYear"]');
-      const photo=rect('.person-photo-field');
-      const name=rect('input[name="name"]');
-      const title=el.querySelector(".sheet-heading h2");
-      const field=el.querySelector('input[name="name"]')!;
+      const month=rect('select[name="birthMonth"]'),day=rect('select[name="birthDay"]'),save=rect('button[type="submit"]');
       return {
-        tops:[month.top,day.top,year.top],
-        heights:[month.height,day.height,year.height],
-        widths:[month.width,day.width,year.width],
-        photoBottom:photo.bottom,nameTop:name.top,
-        controlFont:parseFloat(getComputedStyle(field).fontSize),
-        docWidth:document.documentElement.scrollWidth,
-        vpWidth:innerWidth,
-        titleText:title?.textContent || "",
+        topGap:Math.abs(month.top-day.top),heightGap:Math.abs(month.height-day.height),
+        narrowest:Math.min(month.width,day.width),nameAbove:rect('input[name="name"]').bottom<day.top,
+        saveBottom:save.bottom,viewport:innerHeight,
+        overflow:document.documentElement.scrollWidth-innerWidth,
       };
     });
-    expect(Math.max(...geometry.tops)-Math.min(...geometry.tops)).toBeLessThanOrEqual(2);
-    expect(Math.max(...geometry.heights)-Math.min(...geometry.heights)).toBeLessThanOrEqual(2);
-    expect(geometry.widths.every(w=>w>55)).toBe(true);
-    expect(geometry.photoBottom).toBeLessThan(geometry.nameTop);
-    expect(geometry.controlFont).toBeGreaterThanOrEqual(14);
-    expect(geometry.docWidth).toBeLessThanOrEqual(geometry.vpWidth+1);
-    expect(geometry.titleText).toBe("Add person");
+    expect(geometry.topGap).toBeLessThanOrEqual(2);
+    expect(geometry.heightGap).toBeLessThanOrEqual(2);
+    expect(geometry.narrowest).toBeGreaterThan(90);
+    expect(geometry.nameAbove).toBe(true);
+    // The whole form and its button fit one phone screen.
+    expect(geometry.saveBottom).toBeLessThanOrEqual(geometry.viewport);
+    expect(geometry.overflow).toBeLessThanOrEqual(1);
+    await dialog.getByRole("button",{name:"Add details"}).click();
+    await expect(dialog.getByLabel("Birth year")).toBeVisible();
+    await expect(dialog.locator(".person-photo-placeholder")).toBeVisible();
+    await dialog.getByRole("button",{name:"Close"}).click();
   }
 });

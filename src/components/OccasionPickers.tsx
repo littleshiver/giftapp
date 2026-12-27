@@ -1,8 +1,9 @@
 import {useEffect,useState} from "react";
-import {ChevronLeft,ChevronRight,Plus,UsersRound,Lightbulb,Sparkles,Gift as GiftIcon} from "lucide-react";
+import {ChevronLeft,ChevronRight,Pencil,Plus,UsersRound} from "lucide-react";
 import {useApp} from "../state/AppState";
-import {currencyCode,uid,t} from "../utils/format";
-import {discoverySuggestions,ideaFromDiscovery} from "../domain/discovery";
+import type {Idea} from "../domain/models";
+import {uid,t} from "../utils/format";
+import {discoverySuggestions,ideaFromDiscovery,suggestionFits} from "../domain/discovery";
 import {Sheet} from "./Primitives";
 import {PersonAvatar,Product} from "./UI";
 import {EmptyState} from "./EmptyState";
@@ -23,117 +24,105 @@ export function OccasionRecipientPicker() {
   const save=()=>{
     if(locked){close();return;}
     if(data.gifts.some(g=>g.eventId===event.id&&!chosen.includes(g.personId))){
-      notify(t("A recipient with gifts cannot be removed.","Нельзя удалить получателя с подарками."),"error");return;
+      notify(t("Someone who already has gifts here can't be removed.","Нельзя убрать того, для кого уже есть подарки."),"error");return;
     }
     const budgets=Object.fromEntries(Object.entries(event.budgets).filter(([id])=>chosen.includes(id)));
     if(commit({...data,events:data.events.map(e=>e.id===event.id?{...e,people:chosen,budgets}:e)})){
-      notify(t("Recipients updated","Получатели обновлены"),"success");close();
+      notify(t("Saved ✓","Сохранено ✓"),"success");close();
     }
   };
   const addNew=()=>{close();openEditor({type:"person",eventId:event.id});};
-  return <Sheet title={t("Choose recipients","Выберите получателей")} onClose={close}>
+  return <Sheet title={t("Who gets gifts?","Кому дарим?")} onClose={close}>
     <div className="occasion-picker-content">
-      {locked?<EmptyState compact Icon={UsersRound} title={t("Birthday recipient","Именинник")} description={t("A birthday is linked to one person. Change the birthday in their profile.","День рождения связан с одним человеком. Измените данные в его профиле.")}/>:data.people.length?
+      {locked?<EmptyState compact Icon={UsersRound} title={t("Birthday person","Именинник")} description={t("A birthday is linked to one person. Change the birthday in their profile.","День рождения связан с одним человеком. Измените данные в его профиле.")}/>:data.people.length?
         <>
-          <p className="occasion-picker-intro">{t("Select who you are planning gifts for. Existing budgets will be preserved.","Выберите, кому готовите подарки. Существующие бюджеты сохранятся.")}</p>
-          <div className="occasion-recipient-list" role="group" aria-label={t("Recipients","Получатели")}>
+          <p className="occasion-picker-intro">{event.name}</p>
+          <div className="occasion-recipient-list" role="group" aria-label={t("Who gets gifts","Кому дарим")}>
             {data.people.map(person=><label className="occasion-recipient-row" key={person.id}>
               <PersonAvatar person={person}/>
-              <span>{person.name}{hasGifts(person.id)&&<small>{t("Has planned gifts","Есть подарки")}</small>}</span>
-              <input type="checkbox" aria-label={`Include ${person.name}`} checked={chosen.includes(person.id)} disabled={hasGifts(person.id)} onChange={e=>toggle(person.id,e.target.checked)}/>
+              <span>{person.name}{hasGifts(person.id)&&<small>{t("Has gifts","Есть подарки")}</small>}</span>
+              <input type="checkbox" aria-label={t(`Include ${person.name}`,`Добавить: ${person.name}`)} checked={chosen.includes(person.id)} disabled={hasGifts(person.id)} onChange={e=>toggle(person.id,e.target.checked)}/>
             </label>)}
           </div>
           <div className="occasion-picker-buttons">
-            <button type="button" className="button-secondary" onClick={addNew}><Plus size={16}/>{t("Add a new person","Добавить человека")}</button>
-            <button type="button" className="button-primary" onClick={save}>{t("Save recipients","Сохранить получателей")}</button>
+            <button type="button" className="button-secondary" onClick={addNew}><Plus size={16}/>{t("New person","Новый человек")}</button>
+            <button type="button" className="button-primary" onClick={save}>{t("Save","Сохранить")}</button>
           </div>
         </>:
-        <EmptyState Icon={UsersRound} title={t("No people to choose yet","Пока некому дарить")} description={t("Add your first person. We'll include them in this occasion automatically.","Создайте первого человека — мы сразу добавим его в это событие.")} action={{label:t("Add a person","Добавить человека"),onClick:addNew}}/>
+        <EmptyState Icon={UsersRound} title={t("No people to choose yet","Пока некому дарить")} description={t("Add your first person. We'll include them in this event.","Добавьте первого человека, и он сразу попадёт в это событие.")} action={{label:t("Add a person","Добавить человека"),onClick:addNew}}/>
       }
     </div>
   </Sheet>;
 }
 
-/** A single gift chooser for both Home and occasion details. */
-export function OccasionGiftPicker() {
-  const {data,ui,setUi,openEditor,openGiftPreview}=useApp();
-  const event=data.events.find(e=>e.id===ui.giftPickerEventId);
-  const [personId,setPersonId]=useState("");
-  const [source,setSource]=useState<"saved"|"suggested">("saved");
-  useEffect(()=>{
-    const e=data.events.find(x=>x.id===ui.giftPickerEventId);
-    setPersonId(e?.people.includes(ui.giftPickerPersonId)?ui.giftPickerPersonId:(e?.people.length===1?e.people[0]:""));
-    setSource("saved");
-  },[ui.giftPickerEventId]);
-  if(!event)return null;
-  const close=()=>setUi({giftPickerEventId:""});
-  const chooseRecipients=()=>setUi({giftPickerEventId:"",recipientPickerEventId:event.id});
+/** The only way to add a gift: who it is for, then an idea or your own, then save. */
+export function GiftFlowSheet() {
+  const {data,giftFlow,openGiftFlow,closeGiftFlow,openEditor,openGiftPreview}=useApp();
+  if(!giftFlow)return null;
+  const event=data.events.find(e=>e.id===giftFlow.eventId);
+  const single=event?.people.length===1?event.people[0]:undefined;
+  const personId=giftFlow.personId??single;
   const person=data.people.find(p=>p.id===personId);
-  const savedIdeas=data.ideas.filter(i=>!i.personId||i.personId===personId);
+  const choose=(id:string)=>openGiftFlow({...giftFlow,personId:id});
+  const addPerson=()=>{closeGiftFlow();openEditor({type:"person",eventId:event?.id,thenGift:true});};
+
+  if(personId===undefined) {
+    // People already in this event come first, everyone else stays reachable.
+    const inEvent=new Set(event?.people);
+    const people=[...data.people].sort((a,b)=>Number(inEvent.has(b.id))-Number(inEvent.has(a.id)));
+    return <Sheet title={t("Who is the gift for?","Кому дарим?")} onClose={closeGiftFlow}>
+      <div className="occasion-picker-content">
+        {people.length?<div className="gift-recipient-choices">
+          {people.map(p=><button data-ph="gift-picker-recipient" type="button" className="gift-recipient-option" key={p.id} onClick={()=>choose(p.id)}>
+            <PersonAvatar person={p} className="event-person-avatar"/>
+            <span className="item-body"><strong>{p.name}</strong></span><ChevronRight size={18}/>
+          </button>)}
+        </div>:<EmptyState Icon={UsersRound} title={t("Add the first person","Добавьте первого человека")}
+          description={t("Then choose a gift for them.","А потом выберем для него подарок.")}
+          action={{label:t("Add a person","Добавить человека"),onClick:addPerson}}/>}
+        <div className="gift-flow-links">
+          {people.length>0&&<button type="button" className="occasion-picker-inline-link" onClick={addPerson}><Plus size={16}/>{t("New person","Новый человек")}</button>}
+          {!event&&<button type="button" className="occasion-picker-inline-link" onClick={()=>choose("")}>{t("Not sure yet, save as an idea","Пока не знаю, сохранить как идею")}</button>}
+        </div>
+      </div>
+    </Sheet>;
+  }
+
+  const context={eventId:event?.id,personId};
+  const own=()=>{closeGiftFlow();openEditor({type:"gift",...context});};
+  const use=(idea:Idea)=>{closeGiftFlow();openEditor({type:"gift",...context,prefill:idea});};
+  const saved=data.ideas.filter(idea=>!idea.personId||idea.personId===personId);
   const suggested=discoverySuggestions.filter(item=>
     !data.skipped.includes(item.id)&&!data.ideas.some(idea=>idea.sourceDiscoveryId===item.id));
-  const useSaved=(idea:typeof savedIdeas[number])=>{
-    close();openEditor({type:"gift",eventId:event.id,personId, prefill:idea});
-  };
-  const useSuggestion=(item:typeof suggested[number])=>{
-    const idea=ideaFromDiscovery(currencyCode==="RUB"?item:{...item,price:0},personId,uid());
-    close();openEditor({type:"gift",eventId:event.id,personId,prefill:idea});
-  };
-  const addGift=()=>{close();openEditor({type:"gift",eventId:event.id,personId});};
-  const title=person?t("Gift for ","Подарок для ")+person.name : t("Choose recipient","Выберите получателя");
-  return <Sheet title={title} onClose={close}>
+  return <Sheet title={person?t(`Gift for ${person.name}`,`Подарок: ${person.name}`):t("New gift idea","Новая идея")} onClose={closeGiftFlow}>
     <div className="occasion-picker-content">
-      {event.people.length===0?
-        <EmptyState Icon={UsersRound} title={t("Choose who you're gifting","Выберите получателя")} description={t("Add someone to this occasion before planning a gift.","Сначала добавьте человека к событию, затем выберите подарок.")} action={{label:t("Choose recipients","Выбрать получателей"),onClick:chooseRecipients}}/>:
-        !person?<>
-          <p className="occasion-picker-intro">{t("Who is this gift for?","Кому этот подарок?")}</p>
-          <div className="gift-recipient-choices">
-            {event.people.map(id=>{
-              const p=data.people.find(item=>item.id===id);if(!p)return null;
-              return <button data-ph="gift-picker-recipient" type="button" className="gift-recipient-option" key={p.id}
-                onClick={()=>{setPersonId(p.id);setSource("saved");}}>
-                <PersonAvatar person={p} className="event-person-avatar"/>
-                <span className="item-body"><strong>{p.name}</strong></span><ChevronRight size={18}/>
-              </button>;
-            })}
-          </div>
-          <button type="button" className="occasion-picker-inline-link" onClick={chooseRecipients}>{t("Manage recipients","Изменить получателей")}</button>
-        </>:
-        <>
-          {event.people.length>1 && <button type="button" className="occasion-picker-back" onClick={()=>setPersonId("")}><ChevronLeft size={17}/>{t("Change recipient","Другой получатель")}</button>}
-          <div className="gift-picker-tabs" role="group" aria-label={t("Gift sources","Источники идей")}>
-            <button type="button" aria-pressed={source==="saved"} className={source==="saved"?"is-active":""} onClick={()=>setSource("saved")}>
-              <Lightbulb size={16}/>{t("Saved ideas","Сохранённые")} <span>{savedIdeas.length}</span>
-            </button>
-            <button type="button" aria-pressed={source==="suggested"} className={source==="suggested"?"is-active":""} onClick={()=>setSource("suggested")}>
-              <Sparkles size={16}/>{t("From Givvy","От Givvy")} <span>{suggested.length}</span>
-            </button>
-          </div>
-          {source==="saved" ? savedIdeas.length?
-            <><p className="gift-picker-intro">{t("Your saved ideas for this person (and ideas for anyone).","Ваши идеи для этого человека и универсальные идеи.")}</p>
-              <div className="gift-picker-ideas">{savedIdeas.map(idea=><div key={idea.id} className="gift-picker-option">
-  <Product item={idea} showEdit={false} onClick={()=>{close();openGiftPreview(`idea:${idea.id}`,{eventId:event.id,personId});}}/>
-  <button type="button" className="gift-picker-select-idea" aria-label={`Use idea ${idea.name}`} onClick={()=>useSaved(idea)}>
-    {t("Choose gift","Выбрать")}
-  </button>
-</div>)}</div></>:
-            <EmptyState compact Icon={Lightbulb} title={t("No saved ideas yet","Пока нет сохранённых идей")} description={t("Explore Givvy suggestions or add a gift manually.","Посмотрите предложения Givvy или добавьте подарок сами.")} action={{label:t("See Givvy suggestions","Посмотреть предложения"),onClick:()=>setSource("suggested")}}/>:
-            suggested.length?
-            <><p className="gift-picker-intro">{t("Suggestions from Givvy, separate from the ideas you've saved.","Предложения Givvy — отдельно от ваших сохранённых идей.")}</p>
-              <div className="gift-picker-ideas">{suggested.map(item=>{
-  const suggestion=ideaFromDiscovery(currencyCode==="RUB"?item:{...item,price:0},personId,item.id);
-  return <div key={item.id} className="gift-picker-option">
-    <Product item={suggestion} showEdit={false} onClick={()=>{close();openGiftPreview(`idea:${item.id}`,{eventId:event.id,personId,prefill:suggestion});}}/>
-    <button type="button" className="gift-picker-select-idea" aria-label={`Use suggestion ${item.name}`} onClick={()=>useSuggestion(item)}>
-      {t("Choose gift","Выбрать")}
-    </button>
-  </div>;
-})}</div></>:
-            <EmptyState compact Icon={GiftIcon} title={t("That's all our suggestions for now","Пока больше нет предложений")} description={t("You can create a gift of your own.","Можно добавить собственный подарок.")} action={{label:t("Add a new gift","Добавить подарок"),onClick:addGift}}/>
-          }
-          <button data-ph="gift-picker-new" type="button" className="button-primary gift-picker-new occasion-picker-create" onClick={addGift}><Plus size={16}/>{t("Add a new gift","Добавить свой подарок")}</button>
-        </>
-      }
+      {single===undefined&&<button type="button" className="occasion-picker-back" onClick={()=>openGiftFlow({eventId:giftFlow.eventId})}>
+        <ChevronLeft size={17}/>{t("Someone else","Другой человек")}</button>}
+      <button data-ph="gift-picker-new" type="button" className="gift-flow-own" onClick={own}>
+        <span className="gift-flow-own-icon" aria-hidden="true"><Pencil size={19}/></span>
+        <span><strong>{t("Add your own gift","Вписать свой подарок")}</strong>
+          <small>{t("When you already know what to give","Если уже знаете, что дарить")}</small></span>
+        <ChevronRight size={18} aria-hidden="true"/>
+      </button>
+      {saved.length>0&&<section aria-label={t("Your ideas","Ваши идеи")}>
+        <h3 className="gift-flow-title">{t("Your ideas","Ваши идеи")}</h3>
+        <div className="gift-picker-ideas">{saved.map(idea=><div key={idea.id} className="gift-picker-option">
+          <Product item={idea} onClick={()=>{closeGiftFlow();openGiftPreview(`idea:${idea.id}`,context);}}/>
+          <button type="button" className="gift-picker-select-idea" aria-label={t(`Use idea ${idea.name}`,`Выбрать идею: ${idea.name}`)} onClick={()=>use(idea)}>
+            {t("Choose","Выбрать")}</button>
+        </div>)}</div>
+      </section>}
+      {suggested.length>0&&<section aria-label={t("Ideas from Givvy","Идеи от Givvy")}>
+        <h3 className="gift-flow-title">{t("Ideas from Givvy","Идеи от Givvy")}</h3>
+        <div className="gift-picker-ideas">{suggested.map(item=>{
+          const idea=ideaFromDiscovery(item,personId,uid());
+          return <div key={item.id} className="gift-picker-option">
+            <Product item={idea} noteText={suggestionFits(item)} onClick={()=>{closeGiftFlow();openGiftPreview(`idea:${item.id}`,{...context,prefill:idea});}}/>
+            <button type="button" className="gift-picker-select-idea" aria-label={t(`Use suggestion ${idea.name}`,`Выбрать идею: ${idea.name}`)} onClick={()=>use(idea)}>
+              {t("Choose","Выбрать")}</button>
+          </div>;
+        })}</div>
+      </section>}
     </div>
   </Sheet>;
 }

@@ -13,7 +13,6 @@ import {
   Cake,
   Check,
   ShoppingBasket,
-  Pencil,
   X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -25,42 +24,43 @@ import demoPhotoSheet from "../assets/demo/catalog-hifi.avif";
  * Loaded only in the design fixture; personal photos use original image data.
  */
 
-import { currency, fmtDate } from "../utils/format";
+import { currency, fmtDate, inDays, plural, priceText } from "../utils/format";
 import { eventBudget } from "../domain/selectors";
+import { plannedGift } from "../domain/planning";
 import { birthdayMonthDay, nextBirthdayDate } from "../domain/birthdays";
 import { today } from "../utils/format";
 import { CountdownBadge, daysUntilDate } from "./CountdownBadge";
 import demoPersonSheet from "../assets/demo/people-portraits.webp";
 export { Empty } from "./Primitives";
 export function Navigation() {
+  const { discoverEnabled } = useApp();
+  const link = ({ to, id, label, Icon }: { to: string; id: string; label: string; Icon: typeof House }) => (
+    <NavLink data-ph={`nav-${id}`} key={to} to={to} end={to === "/"}
+      className={({ isActive }) => `nav-item ${isActive ? "is-active" : ""}`}>
+      <Icon size={20} />
+      <span>{label}</span>
+    </NavLink>
+  );
+  const items = [
+    { to: "/", id: "home", label: t("Home", "Главная"), Icon: House },
+    { to: "/people", id: "people", label: t("People", "Люди"), Icon: UsersRound },
+    ...(discoverEnabled ? [{ to: "/ideas", id: "ideas", label: t("Ideas", "Идеи"), Icon: Lightbulb }] : []),
+    { to: "/events", id: "events", label: t("Events", "События"), Icon: CalendarDays },
+    { to: "/settings", id: "settings", label: t("Settings", "Настройки"), Icon: Settings },
+  ];
   return (
     <div className="nav-wrap">
-      <nav className="bottom-nav" aria-label="Primary">
-        {[
-          { to: "/ideas", name: "Ideas", Icon: Lightbulb },
-          { to: "/people", name: "People", Icon: UsersRound },
-          { to: "/", name: "Home", Icon: House },
-          { to: "/events", name: "Events", Icon: CalendarDays },
-          { to: "/settings", name: "Settings", Icon: Settings },
-        ].map(({ to, name, Icon }) => (
-          <NavLink data-ph={`nav-${name.toLowerCase()}`}
-            key={to}
-            to={to}
-            end={to === "/"}
-            className={({ isActive }) =>
-              `nav-item ${isActive ? "is-active" : ""}`
-            }
-          >
-            <Icon size={20} />
-            <span>{t(name, ({Ideas:"Идеи",People:"Люди",Home:"Главная",Events:"События",Settings:"Настройки"} as Record<string,string>)[name] || name)}</span>
-          </NavLink>
-        ))}
+      <nav className={`bottom-nav ${discoverEnabled ? "has-ideas" : ""}`} aria-label={t("Primary", "Основная навигация")}>
+        {items.slice(0, 2).map(link)}
+        <CreateMenu />
+        {items.slice(2).map(link)}
       </nav>
     </div>
   );
 }
-export function CreateMenu() {
-  const { openEditor, ui, setUi, tour, updateTour } = useApp(),
+/** The add button lives inside the navigation bar, so it never covers a page. */
+function CreateMenu() {
+  const { openEditor, openGiftFlow, data } = useApp(),
     [open, setOpen] = useState(false),
     location = useLocation(),
     root = useRef<HTMLDivElement>(null);
@@ -74,9 +74,17 @@ export function CreateMenu() {
     document.addEventListener("pointerdown", dismiss);
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
+  // Adding from a person's or an event's page already answers "for whom / when".
+  const [, page, id] = location.pathname.split("/");
+  const eventId = page === "events" && data.events.some((e) => e.id === id) ? id : undefined;
+  const personId = page === "people" && data.people.some((p) => p.id === id) ? id : undefined;
+  const actions = [
+    { type: "gift", label: t("Add gift", "Подарок"), Icon: GiftIcon, run: () => openGiftFlow({ eventId, personId }) },
+    { type: "person", label: t("Add person", "Человек"), Icon: UsersRound, run: () => openEditor({ type: "person", eventId }) },
+    { type: "event", label: t("Add event", "Событие"), Icon: CalendarDays, run: () => openEditor({ type: "event" }) },
+  ];
   return (
-    <div
-      ref={root}
+    <div className="create-menu" ref={root}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           setOpen(false);
@@ -85,56 +93,23 @@ export function CreateMenu() {
       }}
     >
       {open && (
-        <div className="fab-menu" id="create-menu" aria-label="Create options">
-          {[
-            { type: "idea", label: "Add gift", Icon: GiftIcon },
-            { type: "event", label: "Add occasion", Icon: CalendarDays },
-            { type: "person", label: "Add person", Icon: UsersRound },
-          ].map(({ type, label, Icon }) => (
-            <button data-ph={`create-${type}`}
-              key={type}
-              onClick={() => {
-                setOpen(false);
-                if (type === "person" && tour?.step === "home-menu") updateTour({ step: "home-person" });
-                const onEventDetail = location.pathname.startsWith("/events/");
-                const eventId = onEventDetail
-                  ? location.pathname.split("/")[2]
-                  : location.pathname === "/"
-                    ? ui.selectedEvent
-                    : undefined;
-                const personId = location.pathname.startsWith("/people/")
-                  ? location.pathname.split("/")[2]
-                  : undefined;
-                // Occasion gifts use the same saved/suggested picker as Home.
-                if(type==="idea" && onEventDetail && eventId && !tour) {
-                  setUi({giftPickerEventId:eventId,giftPickerPersonId:""});
-                  return;
-                }
-                openEditor({
-                  type:type as "idea" | "event" | "person",
-                  eventId:type === "idea" || (type==="person"&&onEventDetail) ? eventId:undefined,
-                  personId:type === "idea" ? personId:undefined,
-                });
-              }}
-            >
+        <div className="fab-menu" id="create-menu" role="group" aria-label={t("Create options", "Что добавить")}>
+          {actions.map(({ type, label, Icon, run }) => (
+            <button data-ph={`create-${type}`} type="button" key={type} onClick={() => { setOpen(false); run(); }}>
               <Icon size={20} />
-              {t(label, ({"Add gift":"Добавить подарок","Add occasion":"Добавить событие","Add person":"Добавить человека"} as Record<string,string>)[label] || label)}
+              {label}
             </button>
           ))}
         </div>
       )}
-      <button data-ph="create-menu-toggle"
+      <button data-ph="create-menu-toggle" type="button"
         className="fab"
         aria-expanded={open}
         aria-controls="create-menu"
-        aria-label={open ? "Close create menu" : "Create"}
-        onClick={() => {
-          setOpen(!open);
-          if (!open && tour?.step === "home-person") updateTour({ step: "home-menu" });
-          if (open && tour?.step === "home-menu") updateTour({ step: "home-person" });
-        }}
+        aria-label={open ? t("Close create menu", "Закрыть меню") : t("Create", "Добавить")}
+        onClick={() => setOpen(!open)}
       >
-        {open ? <X size={26} /> : <Plus size={26} />}
+        {open ? <X size={24} /> : <Plus size={25} />}
       </button>
     </div>
   );
@@ -149,10 +124,11 @@ export function BackLink({
   className?: string;
   label?: string;
 }) {
-  const destination = to === "/people" ? "People" : to === "/events" ? "Events" : "previous page";
+  const destination = to === "/people" ? t("Back to People", "К списку людей")
+    : to === "/events" ? t("Back to Events", "К событиям") : t("Back", "Назад");
   return (
-    <Link data-ph={`back-to-${destination.split(" ")[0].toLowerCase()}`} to={to} className={`back-link back-navigation ${className}`}
-      aria-label={label || `Back to ${destination}`}>
+    <Link data-ph={`back-to-${to.split("/")[1] || "home"}`} to={to} className={`back-link back-navigation ${className}`}
+      aria-label={label || destination}>
       <ChevronLeft size={20} strokeWidth={2} aria-hidden="true" />
     </Link>
   );
@@ -213,7 +189,7 @@ export function Photo({
     const index = Number(src.slice("demo-person:".length));
     if (Number.isInteger(index) && index >= 0 && index < 4) {
       return (
-        <span role="img" aria-label={name || "Person portrait"} className="demo-person-sprite"
+        <span role="img" aria-label={name || t("Portrait", "Портрет")} className="demo-person-sprite"
           style={{
             backgroundImage: `url("${demoPersonSheet}")`,
             backgroundSize: "200% 200%",
@@ -230,7 +206,7 @@ export function Photo({
     return (
       <span
         role="img"
-        aria-label={name || "Gift photo"}
+        aria-label={name || t("Gift photo", "Фото подарка")}
         className="demo-product-sprite"
         style={{
           backgroundImage: `url("${demoPhotoSheet}")`,
@@ -248,6 +224,22 @@ export function Photo({
     <GiftIcon size={29} className="ph-icon" />
   );
 }
+/** Changes the purchase status everywhere the same way, with a way back. */
+export function useMarkGift() {
+  const { commit, getData, notify } = useApp();
+  return (gift: Gift, status: Gift["status"]) => {
+    if (gift.status === status) return;
+    const set = (next: Gift["status"]) => {
+      const data = getData();
+      return commit({ ...data, gifts: data.gifts.map((g) => g.id === gift.id ? { ...g, status: next } : g) });
+    };
+    if (set(status)) notify(
+      status === "bought" ? t("Marked as bought ✓", "Отмечено: куплено ✓") : t("Moved back to To buy", "Вернули в «Купить»"),
+      "success",
+      { action: { label: t("Undo", "Отменить"), onClick: () => set(gift.status) } },
+    );
+  };
+}
 /**
  * Givvy's single gift-card design. Gift ideas share its photography and
  * typography but never display a purchase status. Overlay actions are sibling
@@ -264,14 +256,14 @@ export function GiftStatus({
 }) {
   const purchased = status === "bought";
   const Icon = purchased ? Check : ShoppingBasket;
-  const description = purchased ? "Bought" : "To buy";
+  const description = purchased ? t("Bought", "Куплено") : t("To buy", "Купить");
   const className = `gift-status-icon ${purchased ? "is-bought" : "is-to-buy"}`;
   const content = <Icon size={18} strokeWidth={2.5} aria-hidden="true" />;
   return onToggle ? (
     <button data-ph="gift-status-toggle" type="button" className={className}
-      aria-label={`Mark ${name} as ${purchased ? "To buy" : "Bought"}`}
+      aria-label={purchased ? t(`Mark ${name} as To buy`, `Отметить «Купить»: ${name}`) : t(`Mark ${name} as Bought`, `Отметить «Куплено»: ${name}`)}
       aria-pressed={purchased}
-      title={`${description} · tap to change`}
+      title={description}
       onClick={onToggle}>
       {content}
     </button>
@@ -288,67 +280,54 @@ export function StatusTag({ status }: { status: Gift["status"] }) {
 
 export function Product({
   item,
-  person = false,
-  home = false,
   onClick,
-  onEdit,
-  showEdit = false,
-  actionLabel,
   captionText,
+  noteText,
 }: {
   item: Gift | Idea;
-  person?: boolean;
-  home?: boolean;
   onClick?: () => void;
-  onEdit?: () => void;
-  showEdit?: boolean;
-  actionLabel?: string;
   captionText?: string;
+  /** A second quiet line, e.g. who a suggestion suits. */
+  noteText?: string;
 }) {
   const { data } = useApp();
+  const markGift = useMarkGift();
   const gift = "status" in item ? item as Gift : null;
-  const caption = captionText ?? (person
-    ? `For ${data.people.find((p) => p.id === item.personId)?.name || "Someone"}`
-    : currency(item.price));
+  const planned = !gift && plannedGift(data, item);
+  const caption = captionText ?? priceText(item.price);
   return (
-    <article className={`product-card gift-card ${home ? "home-product" : ""} ${gift ? "is-gift" : "is-idea"}`}>
+    <article className={`product-card gift-card ${gift ? "is-gift" : "is-idea"}`}>
       {onClick ? (
-        <button data-ph={home ? "home-gift-open" : "gift-card-open"}
+        <button data-ph="gift-card-open"
           type="button"
           className="product-open"
-          aria-label={actionLabel || `${gift ? "View gift" : "View idea"} ${item.name}`}
+          aria-label={gift ? t(`View gift ${item.name}`, `Открыть подарок: ${item.name}`) : t(`View idea ${item.name}`, `Открыть идею: ${item.name}`)}
           onClick={onClick}
         >
           <span className="product-visual" style={{ background: gradientFor(item.name) }}>
             <Photo src={item.image} name={item.name} />
-            {home && <span className="home-gift-placeholder-name" aria-hidden="true">{item.name}</span>}
           </span>
-          {!home && <span className="gift-card-copy">
+          <span className="gift-card-copy">
             <strong className="product-title">{item.name}</strong>
             <span className="product-caption">{caption}</span>
-          </span>}
+            {noteText && <span className="product-note">{noteText}</span>}
+          </span>
         </button>
       ) : (
         <div className="product-open">
           <span className="product-visual" style={{ background: gradientFor(item.name) }}>
             <Photo src={item.image} name={item.name} />
-            {home && <span className="home-gift-placeholder-name" aria-hidden="true">{item.name}</span>}
           </span>
-          {!home && <span className="gift-card-copy">
+          <span className="gift-card-copy">
             <strong className="product-title">{item.name}</strong>
             <span className="product-caption">{caption}</span>
-          </span>}
+            {noteText && <span className="product-note">{noteText}</span>}
+          </span>
         </div>
       )}
-      {gift && <GiftStatus status={gift.status} name={gift.name} />}
-      {onClick && showEdit && !home && !gift && (
-        <button data-ph="gift-card-edit" type="button" className="gift-card-edit"
-          aria-label={`Edit ${gift ? "gift" : "idea"} ${item.name}`}
-          title="Edit"
-          onClick={onEdit || onClick}>
-          <Pencil size={16} aria-hidden="true"/>
-        </button>
-      )}
+      {gift && <GiftStatus status={gift.status} name={gift.name}
+        onToggle={() => markGift(gift, gift.status === "bought" ? "to_buy" : "bought")} />}
+      {planned && <span className="gift-planned-tag">{t("Planned", "Запланировано")}</span>}
     </article>
   );
 }
@@ -367,7 +346,7 @@ export function BudgetBar({
     <div
       className="progress"
       role="img"
-      aria-label={`${currency(bought)} bought, ${currency(Math.max(0, committed - bought))} to buy, ${currency(Math.max(0, budget - committed))} available`}
+      aria-label={t(`${currency(bought)} bought, ${currency(Math.max(0, committed - bought))} to buy`, `Куплено ${currency(bought)}, осталось купить ${currency(Math.max(0, committed - bought))}`)}
     >
       <span className="spent" style={{ width: `${(bought / scale) * 100}%` }} />
       <span
@@ -388,7 +367,7 @@ export function EventRow({ event: e }: { event: Event }) {
         <strong>{e.name}</strong>
         <small>
           {fmtDate(e.date)} · {e.people.length}{" "}
-          {e.people.length === 1 ? "person" : "people"}
+          {t(e.people.length === 1 ? "person" : "people", plural(e.people.length, "человек", "человека", "человек"))}
           {budgetsEnabled && <> · {currency(eventBudget(e))}</>}
         </small>
       </span>
@@ -444,7 +423,7 @@ export function PersonRow({person: p}: {person: Person}) {
         <PersonAvatar person={p} className="person-gallery-portrait" />
         {comingSoon && (
           <CountdownBadge days={days!} className="person-birthday-countdown"
-            label={days === 0 ? "Birthday today" : `Birthday in ${days} days`}
+            label={t(`Birthday ${inDays(days!)}`, `День рождения ${inDays(days!)}`)}
             icon={<Cake size={12} aria-hidden="true"/>}/>
         )}
       </span>
@@ -452,7 +431,7 @@ export function PersonRow({person: p}: {person: Person}) {
         <strong>{p.name}</strong>
         <span className="person-gallery-birthday">
           <Cake size={13} aria-hidden="true"/>
-          <span>{birthday || "Date not set"}</span>
+          <span>{birthday || t("Date not set", "Дата не указана")}</span>
         </span>
       </span>
     </Link>
@@ -471,29 +450,11 @@ export function IdeaRow({ idea: i }: { idea: Idea }) {
       <span className="item-body">
         <strong>{i.name}</strong>
         <small>
-          {data.people.find((p) => p.id === i.personId)?.name || "Anyone"} ·{" "}
-          {currency(i.price)} · Saved idea
+          {data.people.find((p) => p.id === i.personId)?.name || t("Anyone", "Для кого угодно")} ·{" "}
+          {priceText(i.price)}
         </small>
       </span>
       <ChevronRight size={18} />
-    </button>
-  );
-}
-export function AddGift({
-  eventId,
-  personId,
-}: {
-  eventId?: string;
-  personId?: string;
-}) {
-  const { openEditor } = useApp();
-  return (
-    <button data-ph="add-gift"
-      className="section-link"
-      onClick={() => openEditor({ type: "gift", eventId, personId })}
-    >
-      <Plus size={16} />
-      Add gift
     </button>
   );
 }

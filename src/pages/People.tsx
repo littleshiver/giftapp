@@ -31,7 +31,7 @@ export function People() {
         <label className="people-search">
           <Search size={18} aria-hidden="true"/>
           <input value={query} onChange={(e) => setQuery(e.target.value)}
-            type="search" aria-label="Search people" placeholder="Find someone"/>
+            type="search" aria-label={t("Search people","Поиск по людям")} placeholder={t("Find someone","Найти человека")}/>
         </label>
       )}
       {people.length ? (
@@ -41,7 +41,7 @@ export function People() {
       ) : data.people.length ? (
         <EmptyState compact Icon={SearchX} title={t("No matches","Ничего не найдено")} description={t("No one matches your search.","Поиск не нашёл совпадений.")} action={{label:t("Clear search","Сбросить поиск"),onClick:()=>setQuery("")}}/>
       ) : (
-        <EmptyState Icon={UsersRound} title={t("Your people live here","Здесь будут ваши близкие")} description={t("Keep people and gift ideas together. Start by adding someone.","Сохраняйте людей и идеи подарков вместе. Начните с первого человека.")} action={{label:t("Add a person","Добавить человека"),onClick:()=>openEditor({type:"person"})}}/>
+        <EmptyState Icon={UsersRound} title={t("Your people live here","Здесь будут ваши близкие")} description={t("Start with someone you want to surprise.","Начните с того, кого хочется порадовать.")} action={{label:t("Add a person","Добавить человека"),onClick:()=>openEditor({type:"person"})}}/>
       )}
     </>
   );

@@ -7,6 +7,6 @@ import type {Event} from "./models";
 export function occasionKind(name:string,existing?:Event["kind"]):Event["kind"] {
   if(existing==="holiday")return "holiday";
   const title=name.trim().toLocaleLowerCase();
-  if(/(?:new year|christmas|easter|hanukkah|halloween|valentine|diwali|thanksgiving|lunar new year|новый год|рождеств|пасх|ханук|хеллоуин|святого валентина|8 марта|женский день|дивал|день благодарения)/i.test(title))return "holiday";
+  if(/(?:new year|christmas|easter|hanukkah|halloween|valentine|mother.s day|father.s day|diwali|thanksgiving|lunar new year|новый год|рождеств|пасх|ханук|хеллоуин|святого валентина|8 марта|23 февраля|день матери|день отца|день святого|женский день|дивал|день благодарения)/i.test(title))return "holiday";
   return "other";
 }

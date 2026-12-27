@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { fixture, image, seed, readData } from "./fixtures";
+import { addOwnGift, deleteAndConfirm, fixture, image, readData, seed, showIdeasFeed } from "./fixtures";
 async function editGift(page:import("@playwright/test").Page,name:string) {
   await page.getByRole("button",{name:`View gift ${name}`}).click();
   const sheet=page.getByRole("dialog",{name:"Gift details"});
@@ -7,35 +7,46 @@ async function editGift(page:import("@playwright/test").Page,name:string) {
   await sheet.getByRole("button",{name:"Edit gift"}).click();
   await expect(page).toHaveURL(/#\/gifts\/[^/]+\/edit$/);
 }
-test("Home opens gifts in a product sheet and preserves occasion actions",async({page})=>{
+test("Home lists every event once with its status and next step",async({page})=>{
   const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));await seed(page);
-  await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["Ideas","People","Home","Events","Settings"]);
-  await expect(page.locator(".focus-gifts .gift-card-edit")).toHaveCount(0);
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["Home","People","Events","Settings"]);
+  const events=page.locator(".home-event");
+  await expect(events).toHaveCount(3);
+  await expect(events.nth(0)).toContainText("Anna's birthday");
+  await expect(events.nth(0)).toContainText("Nov 28, in 13 days");
+  await expect(events.nth(0)).toContainText("To buy: 2");
+  await expect(events.nth(0).locator(".home-event-gifts > span")).toHaveCount(3);
+  await expect(events.nth(1)).toContainText("No gift for 2 of 3");
+  await expect(events.nth(2)).toContainText("No gift yet");
+  await expect(page.getByText("Anna's birthday",{exact:true})).toHaveCount(1);
+  await page.getByRole("link",{name:/Saved ideas/}).click();
+  await expect(page).toHaveURL(/#\/ideas$/);
+  await expect(page.getByRole("button",{name:"View idea Ceramic mug"})).toBeVisible();
+  await page.goBack();
+  await events.nth(0).getByRole("link").click();
+  await expect(page).toHaveURL(/#\/events\/e1$/);
   await page.getByRole("button",{name:"View gift Scented candle"}).click();
   const sheet=page.getByRole("dialog",{name:"Gift details"});
   await expect(sheet).toContainText("Anna's birthday");
   await expect(sheet.locator(".gift-purchase-toggle button[aria-pressed=true]")).toBeVisible();
   await expect(sheet.getByRole("button",{name:"Edit gift"})).toBeVisible();
   await sheet.getByRole("button",{name:"Close"}).click();
-  await page.getByRole("link",{name:"Open Anna's birthday occasion"}).click();
-  await expect(page).toHaveURL(/#\/events\/e1$/);
   await page.goto("/#/");
-  await page.getByRole("button",{name:/Dec 31.*New Year/}).click();
-  await expect(page.locator(".focus-gifts .home-product")).toHaveCount(1);
-  await page.getByRole("button",{name:"Create",exact:true}).click();
-  await page.getByRole("button",{name:"Add gift"}).click();
-  await expect(page.getByRole("dialog",{name:"Add gift"})).toBeVisible();
-  await expect(page.getByRole("combobox",{name:"Save to"})).toHaveValue("e2");
+  // Two people still need a gift for New Year, so the app asks which one.
+  await events.nth(1).getByRole("button",{name:"Choose a gift"}).click();
+  await page.getByRole("dialog",{name:"Who is the gift for?"}).getByRole("button",{name:"Mira"}).click();
+  await page.getByRole("button",{name:/Add your own gift/}).click();
+  await expect(page.getByRole("combobox",{name:"Event"})).toHaveValue("e2");
+  await expect(page.getByRole("combobox",{name:"For"})).toHaveValue("p3");
   await page.getByRole("dialog").getByRole("button",{name:"Close"}).click();
   expect(errors).toEqual([]);
 });
 test("FAB gift ideas crop photos, convert into independent occasion gifts, and edit via full page",async({page})=>{
   await seed(page);
-  await page.getByRole("button",{name:"Create",exact:true}).click();
-  await page.getByRole("button",{name:"Add gift",exact:true}).click();
-  await page.getByRole("combobox",{name:"Save to"}).selectOption("");
+  await addOwnGift(page,null);
   await page.getByLabel("Gift name",{exact:true}).fill("A photo idea");
-  await page.getByLabel("Estimated price").fill("800");
+  await page.getByLabel("Price (₽)").fill("800");
+  await page.getByRole("button",{name:"More",exact:true}).click();
   await page.getByLabel("Notes",{exact:true}).fill("Important note");
   await page.getByLabel("Product link").fill("https://example.com");
   await page.getByLabel("Gift photo").setInputFiles({
@@ -46,19 +57,18 @@ test("FAB gift ideas crop photos, convert into independent occasion gifts, and e
   await crop.getByRole("slider",{name:"Zoom"}).fill("1.5");
   await crop.getByRole("button",{name:"Use photo"}).click();
   await expect(page.locator(".photo-upload-preview img")).toBeVisible();
-  await page.getByRole("button",{name:"Save idea",exact:true}).click();
+  await page.getByRole("button",{name:"Save",exact:true}).click();
   const first=await readData(page);
   const saved=first.ideas.find(i=>i.name==="A photo idea");
   expect(saved.image).toMatch(/^data:image\/jpeg/);
   expect(saved.eventId).toBeUndefined();
   await page.goto("/#/ideas");
-  await page.getByRole("button",{name:"Saved",exact:true}).click();
   await page.getByRole("button",{name:"View idea A photo idea"}).click();
   await page.getByRole("dialog",{name:"Gift idea"}).getByRole("button",{name:"Edit idea"}).click();
-  await expect(page.getByLabel("Idea name",{exact:true})).toHaveValue("A photo idea");
-  await page.getByRole("combobox",{name:"Save to",exact:true}).selectOption("e1");
+  await expect(page.getByLabel("Gift name",{exact:true})).toHaveValue("A photo idea");
   await page.getByRole("combobox",{name:"For",exact:true}).selectOption("p1");
-  await page.getByRole("button",{name:"Add to occasion",exact:true}).click();
+  await page.getByRole("combobox",{name:"Event",exact:true}).selectOption("e1");
+  await page.getByRole("button",{name:"Save",exact:true}).click();
   await expect(page.getByRole("dialog",{name:"Gift details"})).toContainText("A photo idea");
   await page.getByRole("dialog",{name:"Gift details"}).getByRole("button",{name:"Close"}).click();
   const latest=await readData(page);
@@ -70,9 +80,10 @@ test("FAB gift ideas crop photos, convert into independent occasion gifts, and e
   await page.getByRole("dialog",{name:"Gift details"}).getByRole("button",{name:"Edit gift"}).click();
   await expect(page).toHaveURL(/#\/gifts\/g1\/edit$/);
   await expect(page.getByLabel("Notes",{exact:true})).toHaveValue("Keep the original note");
-  await page.getByRole("combobox",{name:"Occasion",exact:true}).selectOption("e3");
-  await expect(page.getByRole("combobox",{name:"For",exact:true})).toHaveValue("p2");
-  await page.getByRole("button",{name:"Save gift",exact:true}).click();
+  await page.getByRole("combobox",{name:"Event",exact:true}).selectOption("e3");
+  await page.getByRole("combobox",{name:"For",exact:true}).selectOption("p2");
+  await expect(page.getByRole("combobox",{name:"Event",exact:true})).toHaveValue("e3");
+  await page.getByRole("button",{name:"Save",exact:true}).click();
   expect((await readData(page)).gifts.find(g=>g.id==="g1").personId).toBe("p2");
 });
 test("birthday has exactly one recipient; budgets and assigned gifts remain event-owned", async ({ page }) => {
@@ -81,23 +92,27 @@ test("birthday has exactly one recipient; budgets and assigned gifts remain even
   await seed(page, data);
   await expect(page.locator(".home-budget-warning")).toContainText("7 400 ₽ over budget");
   await page.goto("/#/events/e1");
-  await expect(page.locator(".event-summary-budget")).toContainText("1 900 ₽");
+  await expect(page.locator(".event-summary-budget")).toContainText(/7\s400\s₽ of 0\s₽/);
+  await page.locator(".event-summary-budget .budget-line-toggle").click();
+  await expect(page.locator(".event-summary-budget")).toContainText(/1\s900\s₽/);
   // Birthday is already anchored to one person: no duplicate recipient card.
   await expect(page.locator(".event-person-summary")).toHaveCount(0);
   await expect(page.locator(".event-overview-panel .event-summary-budget")).toBeVisible();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page.locator(".event-recipient-locked")).toContainText("Anna");
   await page.getByLabel("Budget for Anna").fill("");
-  await page.getByRole("button", { name: "Save event", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   expect((await readData(page)).events.find((e) => e.id === "e1").budgets).toEqual({});
   await page.goto("/#/events/e2");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.locator(".event-recipient-trigger").click();
   await page.getByLabel("Include Denis").uncheck();
-  await page.getByRole("button", { name: "Save event", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Reassign or delete");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  // The reason sits next to the field, and nothing is lost.
+  await expect(page.locator(".event-recipient-control .field-error")).toContainText("Denis already has gifts here");
+  expect((await readData(page)).events.find((e) => e.id === "e2").people).toContain("p2");
 });
-test("calendar, reminders, people editing and contextual gift/idea creation", async ({
+test("calendar, people editing and contextual gift/idea creation", async ({
   page,
 }) => {
   await seed(page);
@@ -111,8 +126,6 @@ test("calendar, reminders, people editing and contextual gift/idea creation", as
   );
   await page.getByRole("button", { name: "2026-12-31", exact: true }).click();
   await expect(page.getByRole("link", { name: /New Year/ })).toBeVisible();
-  await page.getByRole("button", { name: "Reminders", exact: true }).click();
-  await expect(page.locator(".month-block")).toHaveCount(3);
   await page
     .getByRole("navigation")
     .getByRole("link", { name: "People", exact: true })
@@ -120,24 +133,26 @@ test("calendar, reminders, people editing and contextual gift/idea creation", as
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("button", { name: "Add person", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Jamie");
+  await page.getByRole("button", { name: "Add details", exact: true }).click();
   await page.getByLabel("Good gifts").fill("Books");
-  await page.getByRole("button", { name: "Save person", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("link", { name: /Jamie/ }).click();
   await expect(page.getByText("Books", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Edit person" }).click();
   await expect(page.getByLabel("Notes", { exact: true })).toHaveCount(0);
   await page.getByLabel("Avoid gifting").fill("Duplicates");
-  await page.getByRole("button", { name: "Save person", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.reload();
   await expect(page.getByText("Duplicates", { exact: true })).toBeVisible();
 });
 test("Discover like opens the recipient sheet, a canceled like does not save, and dislikes persist", async ({
   page,
 }) => {
+  await showIdeasFeed(page);
   await seed(page);
   await page.goto("/#/ideas");
   await expect(page.getByRole("button", { name: "Discover", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Ceramic mug");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Ceramic mug");
   await expect(page.locator(".ideas-filters-button")).toBeVisible();
   await expect(page.locator(".ideas-discovery-card .ideas-filters-button")).toHaveCount(0);
 
@@ -146,7 +161,7 @@ test("Discover like opens the recipient sheet, a canceled like does not save, an
   await expect(chooser.getByRole("button", { name: /Anyone/ })).toBeVisible();
   await expect(chooser.getByRole("button", { name: "Anna" })).toBeVisible();
   await chooser.getByRole("button", { name: "Close" }).click();
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Ceramic mug");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Ceramic mug");
   expect((await readData(page)).ideas).toHaveLength(1);
 
   await page.getByRole("button", { name: "Like idea", exact: true }).click();
@@ -156,9 +171,9 @@ test("Discover like opens the recipient sheet, a canceled like does not save, an
     name: "Ceramic mug", personId: "", sourceDiscoveryId: "discovery:ceramic-mug",
   });
   expect((await readData(page)).ideas.at(-1).image).toMatch(/^data:image\/jpeg/);
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Throw blanket");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Throw blanket");
   await page.getByRole("button", { name: "Dislike idea" }).click();
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Art book");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Art book");
   expect((await readData(page)).skipped).toContain("discovery:throw-blanket");
 
   await page.getByRole("button", { name: "Saved", exact: true }).click();
@@ -173,11 +188,12 @@ test("Discover like opens the recipient sheet, a canceled like does not save, an
   await page.getByRole("button", { name: "Saved", exact: true }).click();
   await expect(page.getByRole("button", { name: "Anna", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.reload();
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Art book");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Art book");
   expect((await readData(page)).ideas.some((idea) => idea.sourceDiscoveryId === "discovery:ceramic-mug")).toBe(true);
 });
 
 test("Discover filters are in a separate sheet, with removable chips and meaningful results", async ({ page }) => {
+  await showIdeasFeed(page);
   await seed(page);
   await page.goto("/#/ideas");
   await page.getByRole("button", { name: "Filters" }).click();
@@ -188,17 +204,18 @@ test("Discover filters are in a separate sheet, with removable chips and meaning
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Remove Child filter" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Remove Close person filter" })).toBeVisible();
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Throw blanket");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Throw blanket");
   await page.getByRole("button", { name: "Remove Child filter" }).click();
   await expect(page.getByRole("button", { name: "Remove Child filter" })).toHaveCount(0);
   await page.getByRole("button", { name: "Filters" }).click();
   await page.getByRole("dialog", { name: "Filters" }).getByRole("button", { name: "Clear" }).click();
   await page.getByRole("dialog", { name: "Filters" }).getByRole("button", { name: "Apply filters" }).click();
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Ceramic mug");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Ceramic mug");
   await expect(page.locator(".ideas-active-filters")).toHaveCount(0);
 });
 
 test("Discover liking a suggestion for a person uses their Saved filter and avoids repeated recommendations", async ({ page }) => {
+  await showIdeasFeed(page);
   await seed(page);
   await page.goto("/#/ideas");
   await page.getByRole("button", { name: "Like idea", exact: true }).click();
@@ -208,7 +225,7 @@ test("Discover liking a suggestion for a person uses their Saved filter and avoi
   expect(added).toMatchObject({
     personId: "p3", sourceDiscoveryId: "discovery:ceramic-mug",
   });
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Throw blanket");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Throw blanket");
   await page.getByRole("button", { name: "Saved", exact: true }).click();
   await page.getByRole("button", { name: "Mira", exact: true }).click();
   await expect(page.locator(".ideas-saved-grid .gift-card")).toHaveCount(1);
@@ -259,7 +276,6 @@ test("legacy migration notice, original data exports, v3 restore and invalid bac
     await page.evaluate(() => localStorage.getItem("givvy_dashboard_v3")),
   ).toBeNull();
   await page.goto("/#/ideas");
-  await page.getByRole("button", { name: "Saved", exact: true }).click();
   await expect(page.getByRole("button", { name: "View idea Original idea" })).toBeVisible();
   await page.goto("/#/settings");
   await page.getByRole("button", { name: /Export data/ }).click();
@@ -276,16 +292,15 @@ test("corrupt data and quota errors never overwrite storage or claim success", a
 }) => {
   await seed(page);
   await page.goto("/#/ideas");
-  await page.getByRole("button", { name: "Saved", exact: true }).click();
   await page.getByRole("button", { name: "View idea Ceramic mug" }).click();
   await page.getByRole("dialog",{name:"Gift idea"}).getByRole("button",{name:"Edit idea"}).click();
-  await page.getByLabel("Idea name", { exact: true }).fill("Unsaved");
+  await page.getByLabel("Gift name", { exact: true }).fill("Unsaved");
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {
       throw new DOMException("Full", "QuotaExceededError");
     };
   });
-  await page.getByRole("button", { name: "Save idea", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator(".warning[role=alert]")).toContainText("Changes were not saved");
   await expect(page.locator(".app-toast.toast-error")).toContainText("Couldn’t save");
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -311,38 +326,35 @@ test("occasion, gift and person cascade deletion preserve independent ideas",asy
   await seed(page);
   await page.goto("/#/events");
   await page.getByRole("button",{name:"Create",exact:true}).click();
-  await page.getByRole("button",{name:"Add occasion",exact:true}).click();
-  await page.getByLabel("Occasion name").fill("Dinner");
+  await page.getByRole("button",{name:"Add event",exact:true}).click();
+  await page.getByLabel("Event name").fill("Dinner");
   await expect(page.getByLabel("Type", {exact:true})).toHaveCount(0);
   await page.locator(".event-recipient-trigger").click();
   await page.getByLabel("Include Anna").check();
   await page.getByLabel("Budget for Anna").fill("0");
-  await page.getByRole("button",{name:"Save event",exact:true}).click();
+  await page.getByRole("button",{name:"Save",exact:true}).click();
   const event=(await readData(page)).events.find(e=>e.name==="Dinner");
   await page.goto("/#/events/"+event.id);
   await page.getByRole("button",{name:"Create",exact:true}).click();
-  await page.getByRole("button",{name:"Add gift"}).click();
+  await page.locator(".create-menu").getByRole("button",{name:"Add gift"}).click();
   await expect(page.getByRole("dialog",{name:"Gift for Anna"})).toBeVisible();
-  await page.getByRole("button",{name:"Add a new gift"}).click();
+  await page.getByRole("button",{name:/Add your own gift/}).click();
   await page.getByLabel("Gift name",{exact:true}).fill("Flowers");
   await page.getByLabel("Price (₽)").fill("100");
-  await page.getByRole("button",{name:"Save gift",exact:true}).click();
+  await page.getByRole("button",{name:"Save",exact:true}).click();
   const gift=(await readData(page)).gifts.find(g=>g.name==="Flowers");
   await expect(page.getByRole("dialog",{name:"Gift details"})).toContainText("Flowers");
   await page.getByRole("dialog",{name:"Gift details"}).getByRole("button",{name:"Edit gift"}).click();
   await expect(page).toHaveURL(new RegExp("#/gifts/"+gift.id+"/edit$"));
-  page.once("dialog",d=>d.accept());
-  await page.getByRole("button",{name:"Delete gift",exact:true}).click();
+  await deleteAndConfirm(page);
   expect((await readData(page)).gifts.some(g=>g.id===gift.id)).toBe(false);
   await page.goto("/#/events/"+event.id);
   await page.getByRole("button",{name:"Edit",exact:true}).click();
-  page.once("dialog",d=>d.accept());
-  await page.getByRole("button",{name:"Delete event",exact:true}).click();
+  await deleteAndConfirm(page);
   expect((await readData(page)).events.some(e=>e.id===event.id)).toBe(false);
   await page.goto("/#/people/p1");
   await page.getByRole("button",{name:"Edit person"}).click();
-  page.once("dialog",d=>d.accept());
-  await page.getByRole("button",{name:"Delete person",exact:true}).click();
+  await deleteAndConfirm(page);
   const result=await readData(page);
   expect(result.people.some(p=>p.id==="p1")).toBe(false);
   expect(result.ideas[0].name).toBe("Ceramic mug");
@@ -362,15 +374,15 @@ test("an imported gift with a missing occasion stays visible and can be repaired
   await expect(page.getByRole("dialog",{name:"Gift details"})).toBeVisible();
   await page.getByRole("dialog",{name:"Gift details"}).getByRole("button",{name:"Edit gift"}).click();
   await expect(
-    page.getByRole("combobox", { name: "Occasion", exact: true }),
+    page.getByRole("combobox", { name: "Event", exact: true }),
   ).toHaveValue("missing-occasion");
   await expect(page.getByLabel("Notes", { exact: true })).toHaveValue(
     "Keep the original note",
   );
   await page
-    .getByRole("combobox", { name: "Occasion", exact: true })
+    .getByRole("combobox", { name: "Event", exact: true })
     .selectOption("e1");
-  await page.getByRole("button", { name: "Save gift", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   const repaired = (await readData(page)).gifts.find((g) => g.id === "g1");
   expect(repaired.eventId).toBe("e1");
   expect(repaired.note).toBe("Keep the original note");
@@ -386,7 +398,7 @@ test("new recipient assigned to an occasion appears in the gift picker", async (
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("button", { name: "Add person", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Jamie new");
-  await page.getByRole("button", { name: "Save person", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   const created = (await readData(page)).people.find((p) => p.name === "Jamie new");
   expect(created).toBeTruthy();
 
@@ -395,23 +407,18 @@ test("new recipient assigned to an occasion appears in the gift picker", async (
   await page.locator(".event-recipient-trigger").click();
   await page.getByLabel("Include Jamie new").check();
   await page.getByLabel("Budget for Jamie new").fill("2000");
-  await page.getByRole("button", { name: "Save event", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   expect((await readData(page)).events.find((e) => e.id === "e2").people)
     .toContain(created.id);
 
-  // A global Add action must not silently choose a different occasion.
   await page.goto("/#/ideas");
-  await page.getByRole("button", { name: "Saved", exact: true }).click();
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Add gift" }).click();
-  await expect(page.getByRole("combobox", { name: "Save to" })).toHaveValue("");
-  await page.getByRole("combobox", { name: "Save to" }).selectOption("e2");
-  const personSelector = page.getByRole("combobox", { name: "For", exact: true });
-  await expect(personSelector).toContainText("Jamie new");
-  await personSelector.selectOption(created.id);
+  await addOwnGift(page, "Jamie new");
+  await expect(page.getByRole("combobox", { name: "For", exact: true })).toHaveValue(created.id);
+  // New Year is the only event with Jamie, so it is suggested right away.
+  await expect(page.getByRole("combobox", { name: "Event", exact: true })).toHaveValue("e2");
   await page.getByLabel("Gift name", { exact: true }).fill("Board game");
   await page.getByLabel("Price (₽)").fill("1200");
-  await page.getByRole("button", { name: "Add to occasion", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
 
   await page.reload();
   const saved = await readData(page);
@@ -430,25 +437,25 @@ test("birthday gift picker keeps one celebrant, group gift editor adds a new per
   await page.getByRole("button",{name:"Create",exact:true}).click();
   await page.getByRole("button",{name:"Add person"}).click();
   await page.getByLabel("Name",{exact:true}).fill("Rory new");
-  await page.getByRole("button",{name:"Save person"}).click();
+  await page.getByRole("button",{name:"Save", exact: true}).click();
   const person=(await readData(page)).people.find(p=>p.name==="Rory new");
   await page.goto("/#/events/e1");
   await page.getByRole("button",{name:"Create",exact:true}).click();
-  await page.getByRole("button",{name:"Add gift"}).click();
+  await page.locator(".create-menu").getByRole("button",{name:"Add gift"}).click();
+  // Anna is the only one here, so nobody is asked who the gift is for.
   await expect(page.getByRole("dialog",{name:"Gift for Anna"})).toBeVisible();
-  await page.getByRole("button",{name:"Add a new gift"}).click();
-  await expect(page.getByRole("combobox",{name:"For"}).locator("option")).toHaveCount(2);
+  await page.getByRole("button",{name:/Add your own gift/}).click();
+  await expect(page.getByRole("combobox",{name:"For"})).toHaveValue("p1");
   await page.getByRole("dialog",{name:"Add gift"}).getByRole("button",{name:"Close"}).click();
   await page.goto("/#/ideas");
-  await page.getByRole("button",{name:"Saved",exact:true}).click();
-  await page.getByRole("button",{name:"Create",exact:true}).click();
-  await page.getByRole("button",{name:"Add gift"}).click();
-  await page.getByRole("combobox",{name:"Save to"}).selectOption("e2");
-  await page.getByRole("combobox",{name:"For"}).selectOption(person.id);
-  await expect(page.locator('.section-note[role="status"]')).toContainText("Saving this gift also adds Rory new");
+  await addOwnGift(page,"Rory new");
+  // Nothing is planned for Rory, so the gift starts as an idea.
+  await expect(page.getByRole("combobox",{name:"Event"})).toHaveValue("");
+  await page.getByRole("combobox",{name:"Event"}).selectOption("e2");
+  await expect(page.locator('.section-note[role="status"]')).toContainText("Saving also adds Rory new");
   await page.getByLabel("Gift name",{exact:true}).fill("Tea set");
   await page.getByLabel("Price (₽)").fill("850");
-  await page.getByRole("button",{name:"Add to occasion"}).click();
+  await page.getByRole("button",{name:"Save", exact: true}).click();
   const after=await readData(page),e=after.events.find(e=>e.id==="e2");
   expect(e.people).toContain(person.id);
   expect(Object.hasOwn(e.budgets,person.id)).toBe(false);
@@ -465,6 +472,8 @@ test("empty and filled previews never overwrite personal storage or photo data",
   await expect(page.getByRole("button", { name: "Filled", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.goto("/#/");
   await expect(page.getByText("Mira's birthday", { exact: true }).first()).toBeVisible();
+  await page.getByRole("link", { name: /Mira's birthday/ }).click();
+  await expect(page.locator(".event-overview")).toBeVisible();
   await expect(page.locator(".demo-product-sprite").first()).toBeVisible();
 
   // Real source sheet must decode. The first populated event uses three images.
@@ -484,7 +493,7 @@ test("empty and filled previews never overwrite personal storage or photo data",
   await page.goto("/#/settings/developer");
   await page.getByRole("button", { name: "Empty", exact: true }).click();
   await page.goto("/#/");
-  await expect(page.getByText("Add your first occasion to start planning.")).toBeVisible();
+  await expect(page.getByText("No upcoming events")).toBeVisible();
   await page.goto("/#/settings");
   await page.goto("/#/settings/developer");
   await page.getByRole("button", { name: "Exit preview", exact: true }).click();
@@ -507,7 +516,7 @@ test("changes in filled preview are temporary and cannot modify the personal bac
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("button", { name: "Add person", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Temporary tester");
-  await page.getByRole("button", { name: "Save person", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Temporary tester")).toBeVisible();
 
   await page.goto("/#/settings");
@@ -527,7 +536,7 @@ test("calendar shows whole month first, filters by day and restores month view",
   await expect(page.locator(".calendar-event-card")).toHaveCount(1);
   await expect(page.locator(".calendar-event-card")).toContainText("Anna's birthday");
   await expect(page.locator(".calendar-event-card .calendar-event-status")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Add occasion", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add event", exact: true })).toHaveCount(0);
 
   // The initial date is an outline for Today, but never an active filter.
   await expect(page.locator(".cal-day.is-selected")).toHaveCount(0);
@@ -586,8 +595,6 @@ test("calendar marker colors and gift statuses reflect actual enabled events", a
   await expect(page.getByRole("link", { name: /Little celebration/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Show all" }).click();
   await expect(page.locator(".calendar-event-card")).toHaveCount(3);
-  await page.getByRole("button", { name: "Reminders", exact: true }).click();
-  await expect(page.locator(".month-block")).toHaveCount(3);
 });
 
 test("empty calendar is navigable without adding duplicate create buttons", async ({ page }) => {
@@ -598,72 +605,44 @@ test("empty calendar is navigable without adding duplicate create buttons", asyn
   await page.goto("/#/events");
   await expect(page.locator(".calendar-card")).toBeVisible();
   await expect(page.locator(".calendar-event-card")).toHaveCount(0);
-  await expect(page.getByText("No occasions this month")).toBeVisible();
+  await expect(page.getByText("No events this month")).toBeVisible();
   await page.getByRole("button", { name: "Next month" }).click();
   await expect(page.locator(".calendar-top strong")).toHaveText("December 2026");
-  await expect(page.getByRole("button", { name: "Add occasion", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add event", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create", exact: true })).toBeVisible();
 });
 
-test("featured gallery uses near-full width and a clean green bought tick", async ({ page }) => {
+test("event cards share one width and show a clean green Ready state", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await seed(page);
-  const card = page.locator(".focus-card");
-  const box = await card.boundingBox();
-  expect(box).not.toBeNull();
-  expect(Math.abs(box!.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(box!.width - 390)).toBeLessThanOrEqual(1);
-  expect(Math.abs(box!.x + box!.width - 390)).toBeLessThanOrEqual(1);
-  const marker = page.locator(".focus-gifts .gift-status-icon.is-bought");
-  await expect(marker).toHaveCount(1);
-  const style = await marker.evaluate((el) => {
-    const c = getComputedStyle(el);
-    return { color: c.color, bg: c.backgroundColor };
-  });
-  expect(style).toEqual({
-    color: "rgb(35, 122, 80)",
-    bg: "rgb(221, 242, 229)",
-  });
-  const geometry = await page.evaluate(() => {
-    const hero = document.querySelector(".focus-card")!;
-    const wave = document.querySelector(".focus-wave")!;
-    const title = document.querySelector(".focus-title-row h2")!;
-    const gift = document.querySelector(".focus-gifts .home-product")!;
-    const main = document.querySelector("main")!;
-    return {
-      mainPaddingTop: getComputedStyle(main).paddingTop,
-      heroBackground: getComputedStyle(hero).backgroundColor,
-      overlayContent: getComputedStyle(hero, "::before").content,
-      waveHeight: wave.getBoundingClientRect().height,
-      heroHeight: hero.getBoundingClientRect().height,
-      titleLeft: title.getBoundingClientRect().left,
-      giftLeft: gift.getBoundingClientRect().left,
-    };
-  });
-  expect(geometry.mainPaddingTop).toBe("0px");
-  expect(geometry.heroBackground).toBe("rgba(0, 0, 0, 0)");
-  expect(geometry.overlayContent).toBe("none");
-  expect(geometry.waveHeight).toBeGreaterThan(geometry.heroHeight);
-  expect(Math.abs(geometry.titleLeft - geometry.giftLeft)).toBeLessThan(3);
+  const data = fixture();
+  data.gifts = data.gifts.map((gift) => ({ ...gift, status: "bought" }));
+  await seed(page, data);
+  const boxes = await page.locator(".home-event").evaluateAll((items) => items.map((item) => {
+    const box = item.getBoundingClientRect();
+    return { left: box.left, right: innerWidth - box.right };
+  }));
+  for (const box of boxes) {
+    expect(box.left).toBeGreaterThanOrEqual(12);
+    expect(Math.abs(box.left - box.right)).toBeLessThanOrEqual(1);
+  }
+  const ready = page.locator(".home-event").first().locator(".home-event-status");
+  await expect(ready).toHaveText("Ready");
+  await expect(ready).toHaveCSS("color", "rgb(40, 113, 77)");
+  await expect(ready.locator("svg")).toHaveCount(1);
+  await expect(page.locator(".home-event").first().getByRole("button")).toHaveCount(0);
+  await expect(page.locator("html")).toHaveJSProperty("scrollWidth", 390);
 });
 
-test("selecting an upcoming occasion smoothly aligns that card to the leading edge", async ({ page }) => {
+test("Home shows the four nearest events and sends the rest to the calendar", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await seed(page);
-  const track = page.locator(".upcoming-track");
-  for (const name of [/Dec 31.*New Year/, /Our anniversary/]) {
-    await page.getByRole("button", { name }).click();
-    await expect.poll(async () => {
-      return track.evaluate((el) => {
-        const active = el.querySelector(".occasion-chip.is-selected")!;
-        const inset = Number.parseFloat(getComputedStyle(el).paddingLeft) || 0;
-        return Math.abs(active.getBoundingClientRect().left -
-          el.getBoundingClientRect().left - inset);
-      });
-    }).toBeLessThan(4);
-  }
-  await expect(page.locator(".focus-head h2")).toHaveText("Our anniversary");
-  await expect(page).toHaveURL(/\/(?:#\/)?$/);
+  const data = fixture();
+  for (const [id, date] of [["a", "2027-02-14"], ["b", "2027-03-08"]])
+    data.events.push({ ...data.events[1], id, name: `Later ${id}`, date });
+  await seed(page, data);
+  await expect(page.locator(".home-event")).toHaveCount(4);
+  await expect(page.locator(".home-event").last()).toContainText("Later a");
+  await page.getByRole("link", { name: "1 more in the calendar" }).click();
+  await expect(page).toHaveURL(/#\/events$/);
 });
 
 test("gift editor previews and crops a photo without saving until confirmed",async({page})=>{
@@ -689,7 +668,9 @@ test("gift editor previews and crops a photo without saving until confirmed",asy
   await expect.poll(()=>imageBefore.evaluate((img:HTMLImageElement)=>img.currentSrc.startsWith("data:image/jpeg"))).toBe(true);
   expect((await readData(page)).gifts.find(g=>g.id==="g1").image).toBe(before);
   await page.locator(".gift-edit-page-bar").getByRole("button",{name:/Gift details/}).click();
-  await expect(page).toHaveURL(/#\/gifts\/g1$/);
+  await expect(page).toHaveURL(/#\/gifts\/g1\/edit$/);
+  await page.getByRole("dialog",{name:"Keep a draft?"}).getByRole("button",{name:"Don't save"}).click();
+  await expect(page).toHaveURL(/#\/events\/e1/);
   await page.goto("/#/gifts/g1/edit");
   await expect(page.locator(".gift-edit-page")).toBeVisible();
   await expect(page.locator(".gift-edit-page .photo-upload-preview img")).toBeVisible();
@@ -705,42 +686,33 @@ test("demo gift photos render in full-page editor",async({page})=>{
   await expect(page).toHaveURL(/#\/gifts\/[^/]+\/edit$/);
   await expect(page.locator(".gift-edit-page .photo-upload-preview .demo-product-sprite")).toBeVisible();
 });
-test("composed Home uses date-first occasion cards, centered logo and single monthly budget card", async ({ page }) => {
+test("composed Home keeps long event names readable, with one logo and one budget card", async ({ page }) => {
   const data = fixture();
   data.events[1].name = "Alexander and Mikhail's wonderful anniversary celebration";
   await seed(page, data);
-  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/");
-  await expect(page.locator(".home-wordmark")).toBeVisible();
+  await expect(page.locator(".home-wordmark")).toHaveCount(1);
   await expect(page.locator(".home-wordmark")).toContainText("givvy");
   await expect(page.locator(".home-heading")).not.toContainText("November");
   await expect(page.locator(".home-month-budget-card")).toHaveCount(1);
-  await expect(page.locator(".home-month-budget-numbers")).toContainText("7 400 ₽");
+  await expect(page.locator(".home-month-budget-numbers")).toContainText("7 400 ₽");
   await expect(page.locator(".home-month-budget-track")).toHaveAttribute("aria-label", /planned gift budget/);
-  // The date must remain above the event name even for a two-line label.
-  const card = page.locator(".occasion-chip").nth(1);
-  const geometry = await card.evaluate((el) => {
-    const date = el.querySelector(".occ-date")!.getBoundingClientRect();
-    const name = el.querySelector(".occ-name")!.getBoundingClientRect();
-    const count = el.querySelector(".occ-count")!.getBoundingClientRect();
-    const icon = el.querySelector(".occ-thumb")!.getBoundingClientRect();
-    const copy = el.querySelector(".occ-copy")!.getBoundingClientRect();
-    return {
-      dateTop: date.top, dateBottom: date.bottom,
-      titleTop: name.top, titleBottom: name.bottom,
-      countBottom: count.bottom,
-      titleHeight: name.height,
-      centerOffset: Math.abs((icon.top + icon.bottom) / 2 - (copy.top + copy.bottom) / 2),
-    };
-  });
-  expect(geometry.dateBottom).toBeLessThan(geometry.titleTop);
-  expect(geometry.titleTop - geometry.countBottom).toBeGreaterThan(3);
-  expect(geometry.titleHeight).toBeGreaterThan(20);
-  expect(geometry.centerOffset).toBeLessThan(19);
-  await expect(page.locator(".focus-gifts .product-title")).toHaveCount(0);
-  const wavePath = await page.locator(".focus-wave path").getAttribute("d");
-  expect(wavePath).toContain("L400 456 C332 477");
-  await expect(page.locator(".focus-bottom-wave")).toHaveCount(0);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const card = await page.locator(".home-event").nth(1).evaluate((el) => {
+      const name = el.querySelector(".home-event-copy strong")!.getBoundingClientRect();
+      const date = el.querySelector(".home-event-copy small")!.getBoundingClientRect();
+      const foot = el.querySelector(".home-event-foot")!.getBoundingClientRect();
+      const art = el.querySelector(".home-event-art")!.getBoundingClientRect();
+      return { nameHeight: name.height, nameBottom: name.bottom, dateTop: date.top, dateBottom: date.bottom,
+        footTop: foot.top, artRight: art.right, nameLeft: name.left, overflow: document.documentElement.scrollWidth - innerWidth };
+    });
+    expect(card.nameHeight).toBeGreaterThan(30);
+    expect(card.dateTop).toBeGreaterThanOrEqual(card.nameBottom);
+    expect(card.footTop).toBeGreaterThanOrEqual(card.dateBottom);
+    expect(card.nameLeft).toBeGreaterThan(card.artRight);
+    expect(card.overflow).toBeLessThanOrEqual(1);
+  }
 });
 
 test("Monthly budget displays people across occasions, switches month, and preserves data", async ({ page }) => {
@@ -750,6 +722,9 @@ test("Monthly budget displays people across occasions, switches month, and prese
   await expect(page.locator(".home-month-budget-month")).toContainText("November 2026");
   await expect(page.locator(".home-month-budget-card")).toContainText("7 400 ₽");
   await expect(page.locator(".home-month-budget-people")).toBeVisible();
+  // Nobody is over budget, so the details stay folded until asked for.
+  await expect(page.locator(".home-month-budget-person")).toHaveCount(0);
+  await page.getByRole("button", { name: "Within budget: 1" }).click();
   await expect(page.locator(".home-month-budget-person")).toHaveCount(1);
   await expect(page.locator(".home-month-budget-person").first()).toContainText("Anna");
   await expect(page.locator(".home-month-budget-person").first()).toContainText("Anna's birthday");
@@ -767,10 +742,9 @@ test("Monthly budget displays people across occasions, switches month, and prese
   const denis = page.locator(".home-month-budget-person").filter({ hasText: "Denis" });
   await expect(denis).toContainText("4 800 ₽");
   await expect(denis).toContainText("5 000 ₽");
-  await expect(page.locator(".focus-head h2")).toHaveText("Anna's birthday");
   expect(await readData(page)).toEqual(saved);
-  await page.getByRole("button", { name: "By occasion" }).click();
-  await expect(page.getByRole("button", { name: "By occasion" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "By event" }).click();
+  await expect(page.getByRole("button", { name: "By event" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".home-month-budget-occasion")).toHaveCount(1);
   await expect(page.locator(".home-month-budget-occasion")).toContainText("New Year");
   await expect(page.locator(".home-month-budget-occasion")).toContainText("Dec 31");
@@ -783,6 +757,7 @@ test("Person view monthly budget row opens the matching People profile", async (
   await seed(page);
   await page.goto("/#/");
   await page.getByRole("button", { name: "Next month" }).click();
+  await page.getByRole("button", { name: /within budget/i }).click();
   const denis = page.locator(".home-month-budget-person").filter({ hasText: "Denis" });
   await expect(denis).toBeVisible();
   await denis.click();
@@ -790,6 +765,7 @@ test("Person view monthly budget row opens the matching People profile", async (
 });
 
 test("Home swipe teaching animation loops gently and respects reduced motion", async ({ page }) => {
+  await showIdeasFeed(page);
   await seed(page);
   await page.goto("/#/");
   const visual = page.locator(".home-inspiration-visual");
@@ -837,47 +813,27 @@ test("Home swipe teaching animation loops gently and respects reduced motion", a
 });
 
 
-test("per-event reminder preferences save, reload and turn off independently", async ({ page }) => {
+test("one reminder setting covers every event and says that notifications are not here yet", async ({ page }) => {
   await seed(page);
-  await page.goto("/#/events?mode=reminders");
-  await expect(page.getByRole("button", { name: "Reminders", exact: true }))
-    .toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("Choose when to be reminded about each occasion.")).toHaveCount(0);
-  await expect(page.getByText(/Reminder preferences are saved/)).toHaveCount(0);
-
-  const anna = page.locator(".reminder-event").filter({
-    has: page.getByRole("link", { name: /Anna's birthday/ }),
-  });
-  await expect(anna).toContainText("No reminder");
-  await expect(anna.locator(".reminder-date")).toContainText("NOV");
-  const dateBackground = await anna.locator(".reminder-date")
-    .evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(dateBackground).not.toBe("rgba(0, 0, 0, 0)");
-  await anna.getByRole("button", { name: "Set reminder for Anna's birthday" }).click();
-  const reminderSheet = page.getByRole("dialog", { name: "Remind me" });
-  await expect(reminderSheet).toBeVisible();
-  await expect(anna.locator(".reminder-options")).toHaveCount(0);
-  await reminderSheet.getByRole("button", { name: "7 days before" }).click();
-  await expect(reminderSheet).toHaveCount(0);
-  await expect(anna).toContainText("7 days before");
-  expect((await readData(page)).events.find((e) => e.id === "e1").reminderDays).toBe(7);
-  expect((await readData(page)).events.find((e) => e.id === "e2").reminderDays).toBeUndefined();
-
+  await page.goto("/#/events");
+  await expect(page.getByRole("button", { name: "Reminders" })).toHaveCount(0);
+  await page.goto("/#/settings");
+  await page.getByRole("link", { name: /Reminders/ }).click();
+  await expect(page.getByRole("note")).toContainText("Notifications don't arrive yet");
+  await expect(page.getByRole("radio", { name: "7 days before" })).toBeChecked();
+  await page.getByRole("radio", { name: "3 days before" }).check();
+  expect((await readData(page)).settings.reminderDays).toBe(3);
   await page.reload();
-  const savedAnna = page.locator(".reminder-event").filter({
-    has: page.getByRole("link", { name: /Anna's birthday/ }),
-  });
-  await expect(savedAnna).toContainText("7 days before");
-  await savedAnna.getByRole("button", { name: "Set reminder for Anna's birthday" }).click();
-  await page.getByRole("dialog", { name: "Remind me" })
-    .getByRole("button", { name: "Off", exact: true }).click();
-  await expect(savedAnna).toContainText("No reminder");
-  expect((await readData(page)).events.find((e) => e.id === "e1").reminderDays).toBeNull();
-  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "3 days before" })).toBeChecked();
+  await page.getByRole("radio", { name: "Don't remind" }).check();
+  expect((await readData(page)).settings.reminderDays).toBeNull();
+  // An old link to the reminders tab still opens the calendar.
+  await page.goto("/#/events?mode=reminders");
   await expect(page.locator(".calendar-card")).toBeVisible();
 });
 
 test("Home uses the shared brand and a single fully clickable Inspiration CTA", async ({ page }) => {
+  await showIdeasFeed(page);
   await seed(page);
   await page.goto("/#/");
   await expect(page.locator(".home-heading > .home-brandbar")).toHaveCount(1);
@@ -886,7 +842,7 @@ test("Home uses the shared brand and a single fully clickable Inspiration CTA", 
   await expect(view).toHaveClass(/section-link/);
   await expect(explore).toHaveClass(/home-inspiration-taparea/);
   await expect(explore.locator(".home-inspiration-cta")).toContainText("Explore ideas");
-  await expect(explore.locator(".home-inspiration-copy")).toContainText("every occasion");
+  await expect(explore.locator(".home-inspiration-copy")).toContainText("every event");
   const bounds = await explore.evaluate(el => {
     const link = el.getBoundingClientRect();
     const section = el.parentElement!.getBoundingClientRect();
@@ -900,12 +856,18 @@ test("Home uses the shared brand and a single fully clickable Inspiration CTA", 
 });
 
 
-test("gift cards show a read-only status and editing starts inside the product sheet",async({page})=>{
+test("a tap on the gift badge marks it bought, can be undone, and editing starts inside the product sheet",async({page})=>{
   await seed(page);await page.goto("/#/events/e1");
   const card=page.locator(".gift-card").filter({has:page.getByRole("button",{name:"View gift Scented candle"})});
   await expect(card.locator(".gift-status-icon.is-bought")).toBeVisible();
   await expect(card.locator(".gift-card-edit")).toHaveCount(0);
-  await expect(card.getByRole("button",{name:/Mark/})).toHaveCount(0);
+  const badge=card.getByRole("button",{name:/Mark/});
+  await badge.click();
+  expect((await readData(page)).gifts.find(g=>g.id==="g1").status).toBe("to_buy");
+  await expect(card.locator(".gift-status-icon.is-to-buy")).toBeVisible();
+  await page.locator(".app-toast").getByRole("button",{name:"Undo"}).click();
+  expect((await readData(page)).gifts.find(g=>g.id==="g1").status).toBe("bought");
+  await expect(card.locator(".gift-status-icon.is-bought")).toBeVisible();
   const gap=await card.evaluate(el=>el.querySelector(".product-visual")!.getBoundingClientRect().right-el.querySelector(".gift-status-icon")!.getBoundingClientRect().right);
   expect(gap).toBeGreaterThanOrEqual(3);expect(gap).toBeLessThanOrEqual(16);
   await card.getByRole("button",{name:"View gift Scented candle"}).click();
@@ -918,8 +880,8 @@ test("gift cards show a read-only status and editing starts inside the product s
   await page.locator(".gift-edit-page-bar").getByRole("button",{name:/Gift details/}).click();
   await expect(page.getByRole("dialog",{name:"Gift details"})).toContainText("Scented candle");
   await page.getByRole("dialog",{name:"Gift details"}).getByRole("button",{name:"Close"}).click();
-  await page.goto("/#/");
-  const home=page.locator(".focus-gifts .gift-card").filter({has:page.getByRole("button",{name:"View gift Scented candle"})});
+  await page.goto("/#/people/p1");
+  const home=page.locator(".person-feed .gift-card").filter({has:page.getByRole("button",{name:"View gift Scented candle"})});
   await expect(home.locator(".gift-status-icon.is-to-buy")).toBeVisible();
   await home.getByRole("button",{name:"View gift Scented candle"}).click();
   await page.getByRole("dialog",{name:"Gift details"}).getByRole("button",{name:"Mark Scented candle as Bought"}).click();
@@ -927,7 +889,7 @@ test("gift cards show a read-only status and editing starts inside the product s
 });
 test("root page headers omit redundant Givvy overlines and detail pages share a back pattern", async ({ page }) => {
   await seed(page);
-  for (const route of ["/people", "/ideas", "/events"]) {
+  for (const route of ["/people", "/events", "/settings"]) {
     await page.goto("/#" + route);
     await expect(page.locator("main .root-page-heading, main .events-page-heading")).toHaveCount(1);
     await expect(page.locator("main .page-heading .overline")).toHaveCount(0);
@@ -940,9 +902,9 @@ test("root page headers omit redundant Givvy overlines and detail pages share a 
 });
 
 
-test("global FAB is the only add entry point on all main and detail pages", async ({ page }) => {
+test("the add button is in the same place on every page", async ({ page }) => {
   await seed(page);
-  for (const route of ["/", "/people", "/events", "/people/p1", "/events/e1", "/events/e2"]) {
+  for (const route of ["/", "/people", "/events", "/people/p1", "/events/e1", "/events/e2", "/settings", "/ideas"]) {
     await page.goto("/#" + route);
     await expect(page.getByRole("button", { name: "Create", exact: true })).toBeVisible();
     await expect(page.locator(".people-add, .product-add, .person-add-idea, .event-add-gift, .event-add-recipient")).toHaveCount(0);
@@ -950,27 +912,22 @@ test("global FAB is the only add entry point on all main and detail pages", asyn
     await expect(page.getByRole("button", { name: "Add person", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Add idea", exact: true })).toHaveCount(0);
   }
-  await page.goto("/#/settings");
-  await expect(page.getByRole("button", { name: "Create", exact: true })).toHaveCount(0);
-  await page.goto("/#/ideas");
-  await page.getByRole("button", { name: "Discover", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Create", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Saved", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Create", exact: true })).toBeVisible();
   // FAB inside a person profile retains the recipient prefill.
   await page.goto("/#/people/p1");
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Add gift" }).click();
+  await page.getByRole("button", { name: "Add gift", exact: true }).click();
+  await page.getByRole("dialog", { name: "Gift for Anna" }).getByRole("button", { name: /Add your own gift/ }).click();
   await expect(page.getByRole("combobox", { name: "For" })).toHaveValue("p1");
+  await expect(page.getByRole("combobox", { name: "Event" })).toHaveValue("e1");
   await page.getByRole("button", { name: "Close" }).click();
 });
 
-test("Home gift fallback image and top-right status open a full gift page",async({page})=>{
+test("Gift fallback image and top-right status open a full gift page",async({page})=>{
   const data=fixture();data.gifts[0].image="";
-  await seed(page,data);
-  const home=page.locator(".focus-gifts .home-product").filter({has:page.getByRole("button",{name:"View gift Scented candle"})});
-  await expect(home.locator(".product-title,.product-caption,.gift-card-edit")).toHaveCount(0);
-  await expect(home.locator(".home-gift-placeholder-name")).toHaveText("Scented candle");
+  await seed(page,data);await page.goto("/#/events/e1");
+  const home=page.locator(".event-gift-entry .gift-card").filter({has:page.getByRole("button",{name:"View gift Scented candle"})});
+  await expect(home.locator(".product-visual svg").first()).toBeVisible();
+  await expect(home).toContainText("Scented candle");
   const geometry=await home.evaluate(el=>{
     const img=el.querySelector(".product-visual")!.getBoundingClientRect();
     const badge=el.querySelector(".gift-status-icon")!.getBoundingClientRect();
@@ -979,16 +936,17 @@ test("Home gift fallback image and top-right status open a full gift page",async
   expect(geometry.right).toBeGreaterThanOrEqual(5);
   expect(geometry.right).toBeLessThanOrEqual(14);
   expect(geometry.left).toBeGreaterThan(80);
-  expect(geometry.size).toBeLessThanOrEqual(34);
+  expect(geometry.size).toBeLessThanOrEqual(42);
   await home.getByRole("button",{name:"View gift Scented candle"}).click();
   await expect(page.getByRole("dialog",{name:"Gift details"})).toContainText("Scented candle");
   await expect(page.locator(".gift-purchase-toggle button[aria-pressed=true]")).toBeVisible();
 });
 test("Discover exhausts its finite pool and can explicitly revisit dislikes", async ({ page }) => {
+  await showIdeasFeed(page);
   await seed(page);
   await page.goto("/#/ideas");
   for (const title of ["Ceramic mug", "Throw blanket", "Art book", "Scented candle"]) {
-    await expect(page.locator(".ideas-discovery-caption")).toHaveText(title);
+    await expect(page.locator(".ideas-discovery-caption")).toContainText(title);
     await page.getByRole("button", { name: "Dislike idea" }).click();
   }
   await expect(page.getByText("You've seen all the ideas in this selection.")).toBeVisible();
@@ -997,18 +955,16 @@ test("Discover exhausts its finite pool and can explicitly revisit dislikes", as
   await page.reload();
   await expect(page.getByText("You've seen all the ideas in this selection.")).toBeVisible();
   await page.getByRole("button", { name: "Review skipped ideas" }).click();
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Ceramic mug");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Ceramic mug");
   expect((await readData(page)).skipped).toHaveLength(0);
 });
 
 test("FAB-created gift idea is available under Saved → Anyone and remains editable", async ({ page }) => {
   await seed(page);
   await page.goto("/#/ideas");
-  await page.getByRole("button", { name: "Saved", exact: true }).click();
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "Add gift" }).click();
+  await addOwnGift(page, null);
   await page.getByLabel("Gift name").fill("A new handmade gift");
-  await page.getByRole("button", { name: "Save idea", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "Anyone", exact: true }).click();
   await expect(page.getByRole("button", { name: "View idea A new handmade gift" })).toBeVisible();
   expect((await readData(page)).ideas.find(i => i.name === "A new handmade gift").personId).toBe("");
@@ -1018,13 +974,13 @@ test("FAB-created gift idea is available under Saved → Anyone and remains edit
 });
 
 test("Discover supports drag feedback, snap-back and animated swipe outcomes", async ({ page }) => {
+  await showIdeasFeed(page);
   await seed(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/ideas");
   const card = page.locator(".ideas-discovery-card");
   const stage = page.locator(".ideas-swipe-stage");
   await expect(stage.locator(".ideas-stage-wave path")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Create", exact: true })).toHaveCount(0);
   const box = await card.boundingBox();
   if (!box) throw Error("Missing swipe card bounds");
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -1038,7 +994,7 @@ test("Discover supports drag feedback, snap-back and animated swipe outcomes", a
   expect(feedback.direction).toBe("right");
   expect(feedback.opacity).toBeGreaterThan(0.1);
   await page.mouse.up();
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Ceramic mug");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Ceramic mug");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.mouse.move(x, y);
@@ -1048,7 +1004,7 @@ test("Discover supports drag feedback, snap-back and animated swipe outcomes", a
   await expect(page.getByRole("dialog", { name: "Save this idea for who?" })).toBeVisible();
   await page.getByRole("dialog", { name: "Save this idea for who?" })
     .getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Ceramic mug");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Ceramic mug");
   // The card has a 280ms exit/return transition; don't initiate a fresh
   // pointer gesture while the previous card is still animating back.
   await page.waitForTimeout(350);
@@ -1064,11 +1020,12 @@ test("Discover supports drag feedback, snap-back and animated swipe outcomes", a
   await page.mouse.move(finalX - 135, finalY, { steps: 8 });
   await expect(card).toHaveAttribute("data-swipe-direction", "left");
   await page.mouse.up();
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Throw blanket");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Throw blanket");
   expect((await readData(page)).skipped).toContain("discovery:ceramic-mug");
 });
 
 test("Discover filters are exclusive dropdowns; four removable chips preserve individual values", async ({ page }) => {
+  await showIdeasFeed(page);
   await seed(page);
   await page.goto("/#/ideas");
   await page.getByRole("button", { name: "Filters" }).click();
@@ -1087,7 +1044,7 @@ test("Discover filters are exclusive dropdowns; four removable chips preserve in
   await expect(dialog.locator("details")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Apply filters" }).click();
   await expect(page.locator(".ideas-filter-chip")).toHaveCount(4);
-  await expect(page.locator(".ideas-discovery-caption")).toHaveText("Throw blanket");
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Throw blanket");
   await page.getByRole("button", { name: "Remove Child filter" }).click();
   await expect(page.locator(".ideas-filter-chip")).toHaveCount(3);
   await page.getByRole("button", { name: "Filters" }).click();
@@ -1097,30 +1054,29 @@ test("Discover filters are exclusive dropdowns; four removable chips preserve in
   await reopened.getByRole("button", { name: "Close", exact: true }).click();
 });
 
-test("Saved has the FAB and ephemeral save success has no redundant dismiss button", async ({ page }) => {
+test("liking an idea can be undone from the message", async ({ page }) => {
+  await showIdeasFeed(page);
   await seed(page);
   await page.goto("/#/ideas");
-  await expect(page.getByRole("button", { name: "Create", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Like idea", exact: true }).click();
   await page.getByRole("dialog", { name: "Save this idea for who?" })
     .getByRole("button", { name: /Anyone/ }).click();
   const success = page.locator(".app-toast.toast-success");
   await expect(success).toContainText("Saved to ideas");
   await expect(success.getByRole("button", { name: "Dismiss notification" })).toHaveCount(0);
-  // A failure is actionable and stays until manually dismissed.
-  await page.getByRole("button", { name: "Saved", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Create", exact: true })).toBeVisible();
+  expect((await readData(page)).ideas).toHaveLength(2);
+  await success.getByRole("button", { name: "Undo" }).click();
+  expect((await readData(page)).ideas).toHaveLength(1);
+  await expect(page.locator(".ideas-discovery-caption")).toContainText("Ceramic mug");
 });
 
 
-test("Home and People share compact 0d badge with urgent red state", async ({page}) => {
+test("Home says today and People shows an urgent red badge with urgent red state", async ({page}) => {
   const data = fixture();
   data.people[0].birthday = "1997-11-15";
   data.events[0].date = "2026-11-15";
   await seed(page, data);
-  await expect(page.locator(".occasion-chip").first().locator(".countdown-badge")).toHaveText("0d");
-  await expect(page.locator(".occasion-chip").first().locator(".countdown-badge"))
-    .toHaveClass(/countdown-badge--now/);
+  await expect(page.locator(".home-event").first()).toContainText("Nov 15, today");
   await page.goto("/#/people");
   const badge = page.locator(".person-birthday-countdown").first();
   await expect(badge).toHaveText("0d");
@@ -1142,39 +1098,31 @@ test("Home greeting waves once, collapses after scrolling and returns only on fu
   await expect(page.locator(".home-greeting")).not.toHaveClass(/is-dismissed/);
 });
 
-test("Home empty occasion has an accessible gift chooser instead of an inert placeholder",async({page})=>{
+test("an event without a gift offers one from Home for the right person",async({page})=>{
   await seed(page);
-  await page.getByRole("button",{name:/Our anniversary/}).click();
-  await expect(page.locator(".focus-head h2")).toHaveText("Our anniversary");
-  const empty=page.locator(".home-empty-gifts");
-  await expect(empty).toContainText("No gifts planned yet");
-  await expect(empty.getByRole("button",{name:"Choose a gift"})).toBeVisible();
-  await expect(page.locator(".focus-gifts .home-product")).toHaveCount(0);
-  const bounds=await empty.evaluate(el=>({height:el.getBoundingClientRect().height,overflow:document.documentElement.scrollWidth-innerWidth}));
-  expect(bounds.height).toBeGreaterThanOrEqual(145);
-  expect(bounds.overflow).toBeLessThanOrEqual(1);
-  await empty.getByRole("button",{name:"Choose a gift"}).click();
+  const event=page.locator(".home-event").filter({hasText:"Our anniversary"});
+  await expect(event).toContainText("No gift yet");
+  const button=event.getByRole("button",{name:"Choose a gift"});
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await button.click();
   await expect(page.getByRole("dialog",{name:"Gift for Denis"})).toBeVisible();
 });
-test("Scrolling Coming up chooses the nearest centered occasion without snap-back", async ({page}) => {
-  await page.setViewportSize({width:390,height:844});
-  await seed(page);
-  const track = page.locator(".upcoming-track");
-  const finalScroll = await track.evaluate(el => {
-    el.scrollLeft = el.scrollWidth;
-    return el.scrollLeft;
-  });
-  expect(finalScroll).toBeGreaterThan(0);
-  await expect(page.locator(".focus-head h2")).toHaveText("Our anniversary");
-  const afterSelection = await track.evaluate(el => el.scrollLeft);
-  expect(afterSelection).toBeGreaterThanOrEqual(finalScroll - 2);
-  // Taps still directly select and bring the chosen tile back into view.
-  await page.locator(".occasion-chip").first().click();
-  await expect(page.locator(".focus-head h2")).toHaveText("Anna's birthday");
+test("an event with nobody in it asks for people on Home", async ({page}) => {
+  const data=fixture();
+  data.events[2].people=[];data.events[2].budgets={} as typeof data.events[2]["budgets"];
+  await seed(page,data);
+  const event=page.locator(".home-event").filter({hasText:"Our anniversary"});
+  await expect(event).toContainText("Nobody chosen");
+  await event.getByRole("button",{name:"Choose people"}).click();
+  const sheet=page.getByRole("dialog",{name:"Who gets gifts?"});
+  await sheet.getByLabel("Include Mira").check();
+  await sheet.getByRole("button",{name:"Save",exact:true}).click();
+  await expect(event).toContainText("No gift yet");
+  expect((await readData(page)).events.find(e=>e.id==="e3").people).toEqual(["p3"]);
 });
 
 
-test("Event hero shows contextual cover, date, navigation and spent-only budget", async ({page}) => {
+test("Event hero shows contextual cover, date, navigation and one-line budget", async ({page}) => {
   await seed(page);
   await page.goto("/#/events/e1");
   await expect(page.locator(".event-hero img")).toBeVisible();
@@ -1183,18 +1131,19 @@ test("Event hero shows contextual cover, date, navigation and spent-only budget"
   await expect(page.locator(".event-person-summary")).toHaveCount(0);
   await expect(page.locator(".event-single-gifts .event-person-gifts-identity")).toContainText("Anna");
   const budget = page.locator(".event-summary-budget");
-  await expect(budget).toContainText("1 900 ₽");
-  await expect(budget).toContainText("10 000 ₽");
+  await expect(budget).toContainText(/7\s400\s₽ of 10\s000\s₽/);
+  await expect(budget).not.toContainText(/1\s900/);
+  await budget.getByRole("button").click();
+  await expect(budget).toContainText(/1\s900/);
+  await expect(budget).toContainText(/2\s600/);
   const progress = budget.getByRole("progressbar");
   await expect(progress).toHaveAttribute("aria-valuenow","7400");
   await expect(progress).toHaveAttribute("aria-valuemax","10000");
-  await page.getByRole("button",{name:"To buy",exact:true}).click();
-  await expect(page.locator(".event-single-gifts .event-gift-entry")).toHaveCount(2);
-  await page.getByRole("button",{name:"Bought",exact:true}).click();
-  await expect(page.locator(".event-single-gifts .event-gift-entry")).toHaveCount(1);
+  // Three gifts are easy to scan, so there is no filter yet.
+  await expect(page.getByRole("group",{name:"Filter gifts"})).toHaveCount(0);
 });
 
-test("Multi-person Event filters each recipient independently and scrolls 3+ gifts", async ({page}) => {
+test("Multi-person Event has one filter for all recipients and a grid of gifts", async ({page}) => {
   const data = fixture();
   data.gifts.push(
     {...data.gifts[1], id:"g5", eventId:"e2", personId:"p1",name:"Soft blanket"},
@@ -1221,11 +1170,15 @@ test("Multi-person Event filters each recipient independently and scrolls 3+ gif
   await anna.getByRole("button",{name:"Collapse Anna"}).click();
   await expect(anna.locator(".event-gift-entry")).toHaveCount(0);
   await anna.getByRole("button",{name:"Expand Anna"}).click();
-  await anna.getByRole("button",{name:"Bought",exact:true}).click();
+  const filter = page.getByRole("group",{name:"Filter gifts"});
+  await expect(filter).toHaveCount(1);
+  await filter.getByRole("button",{name:"Bought",exact:true}).click();
   await expect(anna.locator(".event-gift-entry")).toHaveCount(0);
   const denis = recipients.nth(1);
+  await expect(denis.locator(".event-gift-entry")).toHaveCount(0);
+  await filter.getByRole("button",{name:"To buy",exact:true}).click();
   await expect(denis.locator(".event-gift-entry")).toHaveCount(1);
-  await anna.getByRole("button",{name:"All",exact:true}).click();
+  await filter.getByRole("button",{name:"All",exact:true}).click();
   await expect(anna.locator(".event-gift-entry")).toHaveCount(3);
 });
 
@@ -1287,7 +1240,7 @@ test("Multi-recipient event has left-hand count, right-hand avatars and one summ
   await page.goto("/#/events/e2");
   const panel=page.locator(".event-overview-panel");
   await expect(panel).toHaveCount(1);
-  await expect(panel.locator(".event-recipient-copy")).toContainText("3 recipients");
+  await expect(panel.locator(".event-recipient-copy")).toContainText("3 people");
   await expect(panel.locator(".event-avatar-stack .event-stack-avatar")).toHaveCount(3);
   const horizontal=await panel.locator(".event-recipient-summary").evaluate((el)=>{
     const count=el.querySelector(".event-recipient-copy")!.getBoundingClientRect();
@@ -1301,7 +1254,9 @@ test("Multi-recipient event has left-hand count, right-hand avatars and one summ
 
 
 test("Event and People date pills share geometry, centering, and appearance", async ({ page }) => {
-  await seed(page);
+  const data = fixture();
+  data.people[0].photo = image("flowers");
+  await seed(page, data);
   await page.goto("/#/events/e1");
   const eventStyle = await page.locator(".event-hero-date").evaluate((el) => {
     const rect = el.getBoundingClientRect();
@@ -1340,7 +1295,7 @@ test("Multi-recipient headings and avatar portraits open the matching People pro
   const summary = page.locator(".event-overview-panel");
   await expect(summary.locator(".event-summary-recipients")).toHaveCount(1);
   await expect(summary.locator(".event-stack-link")).toHaveCount(3);
-  await expect(summary.locator(".event-recipient-summary")).toContainText("3 recipients");
+  await expect(summary.locator(".event-recipient-summary")).toContainText("3 people");
 
   const topBorder = await summary.locator(".event-summary-recipients").evaluate(el => getComputedStyle(el).borderTopWidth);
   const budgetBorder = await summary.locator(".event-summary-budget").evaluate(el => getComputedStyle(el).borderTopWidth);
@@ -1375,6 +1330,7 @@ test("Single-recipient occasions show person only beside gifts, not in overview"
 
 test("Profile and event covers are edge-to-edge rectangles; event pictures fit the 2:1 hero", async ({ page }) => {
   const data = fixture();
+  data.people[0].photo = image("flowers");
   data.events[0].image = "";
   data.events[1].image = "";
   data.events[2].image = "";
@@ -1428,27 +1384,25 @@ test("Profile and event covers are edge-to-edge rectangles; event pictures fit t
 test("One FAB gift sheet saves either an independent idea or an occasion gift",async ({page})=>{
   await seed(page);
   await page.goto("/#/ideas");
-  await page.getByRole("button",{name:"Saved",exact:true}).click();
   await page.getByRole("button",{name:"Create",exact:true}).click();
   await expect(page.locator(".fab-menu button")).toHaveCount(3);
-  await page.getByRole("button",{name:"Add gift",exact:true}).click();
+  await page.getByRole("button",{name:"Close create menu"}).click();
+  await addOwnGift(page,null);
   await expect(page.getByRole("dialog",{name:"Add gift"})).toBeVisible();
-  const saveTo=page.getByRole("combobox",{name:"Save to"});
-  await expect(saveTo).toHaveValue("");
+  // Nobody is chosen, so there is no event to ask about either.
+  await expect(page.getByRole("combobox",{name:"Event"})).toHaveCount(0);
   await page.getByLabel("Gift name",{exact:true}).fill("Bamboo notebook");
-  await page.getByRole("button",{name:"Save idea",exact:true}).click();
+  await page.getByRole("button",{name:"Save",exact:true}).click();
   let current=await readData(page);
   expect(current.ideas.some(i=>i.name==="Bamboo notebook")).toBe(true);
   expect(current.gifts.some(g=>g.name==="Bamboo notebook")).toBe(false);
 
-  await page.getByRole("button",{name:"Create",exact:true}).click();
-  await page.getByRole("button",{name:"Add gift",exact:true}).click();
-  await page.getByRole("combobox",{name:"Save to"}).selectOption("e2");
-  await expect(page.getByRole("combobox",{name:"For"})).toBeVisible();
-  await page.getByRole("combobox",{name:"For"}).selectOption("p2");
+  await addOwnGift(page,"Denis");
+  await expect(page.getByRole("combobox",{name:"For"})).toHaveValue("p2");
+  await expect(page.getByRole("combobox",{name:"Event"})).toHaveValue("e2");
   await page.getByLabel("Gift name",{exact:true}).fill("Warm scarf");
   await page.getByLabel("Price (₽)").fill("950");
-  await page.getByRole("button",{name:"Add to occasion",exact:true}).click();
+  await page.getByRole("button",{name:"Save",exact:true}).click();
   current=await readData(page);
   expect(current.gifts.find(g=>g.name==="Warm scarf")).toMatchObject({
     eventId:"e2",personId:"p2",status:"to_buy",price:950
@@ -1472,7 +1426,7 @@ test("Settings has compact groups, nested pages, and a minimal developer sandbox
   await page.getByRole("button",{name:/Birthday/}).click();
   await expect(page.getByRole("dialog",{name:"Birthday budget"})).toBeVisible();
   await page.getByLabel(/Amount/).fill("15000");
-  await page.getByRole("dialog").getByRole("button",{name:"Save"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Save", exact: true}).click();
   expect((await readData(page)).settings.birthdayBudget).toBe(15000);
   expect((await readData(page)).events.map(e=>e.budgets)).toEqual(before.events.map(e=>e.budgets));
   await page.goto("/#/settings/holidays");
@@ -1505,9 +1459,9 @@ test("currency and language sheets persist without conversion of stored amounts"
   await page.goto("/#/settings");
   await page.getByRole("button",{name:/Currency/}).click();
   await page.getByRole("dialog").getByLabel("Currency",{exact:true}).selectOption("EUR");
-  await expect(page.getByRole("dialog").getByRole("button",{name:"Save"})).toBeDisabled();
+  await expect(page.getByRole("dialog").getByRole("button",{name:"Save", exact: true})).toBeDisabled();
   await page.getByRole("dialog").getByRole("checkbox").check();
-  await page.getByRole("dialog").getByRole("button",{name:"Save"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Save", exact: true}).click();
   await expect(page.getByRole("button",{name:/Currency/})).toContainText("EUR");
   const changed=await readData(page);
   expect(changed.settings.currency).toBe("EUR");
@@ -1519,9 +1473,9 @@ test("currency and language sheets persist without conversion of stored amounts"
   await page.goto("/#/settings");
   await page.getByRole("button",{name:/Language/}).click();
   await page.getByRole("radio",{name:/Русский/}).check();
-  await page.getByRole("dialog").getByRole("button",{name:"Save"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Save", exact: true}).click();
   await expect(page.getByRole("heading",{name:"Настройки",exact:true})).toBeVisible();
-  await expect(page.getByRole("navigation",{name:"Primary"}).getByText("Люди")).toBeVisible();
+  await expect(page.getByRole("navigation").getByRole("link",{name:"Люди"})).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button",{name:/Язык/})).toContainText("Русский");
   await expect(page.getByRole("button",{name:/Валюта/})).toContainText("EUR");

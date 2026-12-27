@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { fixture, image, readData, seed } from "./fixtures";
+import { deleteAndConfirm, fixture, image, readData, seed } from "./fixtures";
 import { ensureBirthdayOccasions } from "../src/domain/birthdays";
 import type { AppData } from "../src/domain/models";
 
@@ -29,7 +29,7 @@ test("person birthday with no birth year generates and updates a single linked o
   await page.getByLabel("Name", { exact: true }).fill("Jamie");
   await page.getByRole("combobox",{name:"Birth month"}).selectOption("11");
   await page.getByRole("combobox",{name:"Birth day"}).selectOption("29");
-  await page.getByRole("button", { name: "Save person" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   const data = await readData(page);
   const person = data.people.find((p) => p.name === "Jamie");
   expect(person.birthday).toBe("11-29");
@@ -39,7 +39,7 @@ test("person birthday with no birth year generates and updates a single linked o
   await page.getByRole("link", { name: /Jamie/ }).click();
   await page.getByRole("button", { name: "Edit person" }).click();
   await page.getByRole("combobox",{name:"Birth day"}).selectOption("30");
-  await page.getByRole("button", { name: "Save person" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   const updated = await readData(page);
   expect(updated.people.find((p) => p.id === person.id).birthday).toBe("11-30");
   expect(updated.events.filter((e) => e.birthdayPersonId === person.id)).toMatchObject([
@@ -62,7 +62,7 @@ test("person portrait, interests and private gift-idea library persist without p
   const crop=page.getByRole("dialog",{name:"Crop photo"});
   await expect(crop).toBeVisible();
   await crop.getByRole("button",{name:"Use photo"}).click();
-  await page.getByRole("button", { name: "Save person" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   // Photo processing uses an async image decoder/canvas. Wait until the
   // atomic save has committed before intentionally reloading the document.
   await expect.poll(async () => {
@@ -79,7 +79,8 @@ test("person portrait, interests and private gift-idea library persist without p
   await expect(page.getByText("Ceramic mug", { exact: true })).toBeVisible();
   await expect(page.locator(".person-detail .status-button")).toHaveCount(0);
   await expect(page.locator(".person-detail .status-tag")).toHaveCount(0);
-  await expect(page.locator(".person-detail .product-card")).toHaveCount(1);
+  await expect(page.getByRole("region",{name:"Ideas",exact:true}).locator(".product-card")).toHaveCount(1);
+  await expect(page.getByRole("region",{name:"Ideas",exact:true}).locator(".gift-status-icon")).toHaveCount(0);
   const data = await readData(page);
   expect(data.people.find((p) => p.id === "p1").photo).toMatch(/^data:image\/jpeg;base64,/);
   await page.goto("/#/people");
@@ -92,26 +93,26 @@ test("group gift picker copies a saved idea as an independent gift snapshot",asy
   await expect(page.locator(".event-recipient-group")).toHaveCount(3);
   await page.getByRole("button",{name:"Create",exact:true}).click();
   await page.getByRole("button",{name:"Add gift"}).click();
-  const recipients=page.getByRole("dialog",{name:"Choose recipient"});
+  const recipients=page.getByRole("dialog",{name:"Who is the gift for?"});
   await expect(recipients).toBeVisible();
   await recipients.getByRole("button",{name:"Anna"}).click();
   const picker=page.getByRole("dialog",{name:"Gift for Anna"});
-  await expect(picker.getByRole("button",{name:/Saved ideas/})).toBeVisible();
-  await expect(picker.getByRole("button",{name:/From Givvy/})).toBeVisible();
+  await expect(picker.getByRole("region",{name:"Your ideas"})).toBeVisible();
+  await expect(picker.getByRole("region",{name:"Ideas from Givvy"})).toBeVisible();
   await expect(picker.getByRole("button",{name:"Use idea Ceramic mug"})).toBeVisible();
   await picker.getByRole("button",{name:"Use idea Ceramic mug"}).click();
   await expect(page.getByRole("dialog",{name:"Add gift"})).toBeVisible();
   await expect(page.getByLabel("Gift name",{exact:true})).toHaveValue("Ceramic mug");
   await page.getByLabel("Price (₽)").fill("1400");
-  await page.getByRole("button",{name:"Save gift"}).click();
+  await page.getByRole("button",{name:"Save", exact: true}).click();
   const after=await readData(page);
   const gift=after.gifts.find(g=>g.eventId==="e2"&&g.name==="Ceramic mug");
   expect(gift).toMatchObject({personId:"p1",sourceIdeaId:"i1",price:1400,status:"to_buy"});
   expect(after.ideas.find(i=>i.id==="i1").price).toBe(1200);
   await page.goto("/#/people/p1");
-  await expect(page.locator(".person-ideas .product-card")).toHaveCount(1);
+  await expect(page.getByRole("region",{name:"Ideas",exact:true}).locator(".product-card")).toHaveCount(1);
 });
-test("birthday picker restricts new occasion gifts to its celebrant",async({page})=>{
+test("birthday picker starts new gifts with its celebrant",async({page})=>{
   await seed(page);
   await page.goto("/#/events/e1");
   await expect(page.locator(".event-single-gifts")).toBeVisible();
@@ -120,9 +121,8 @@ test("birthday picker restricts new occasion gifts to its celebrant",async({page
   await page.getByRole("button",{name:"Create",exact:true}).click();
   await page.getByRole("button",{name:"Add gift"}).click();
   await expect(page.getByRole("dialog",{name:"Gift for Anna"})).toBeVisible();
-  await page.getByRole("button",{name:"Add a new gift"}).click();
+  await page.getByRole("button",{name:/Add your own gift/}).click();
   await expect(page.getByRole("combobox",{name:"For"})).toHaveValue("p1");
-  await expect(page.getByRole("combobox",{name:"For"}).locator("option")).toHaveCount(2);
 });
 test("People gallery: high-resolution portraits, birthday-only metadata and empty preview", async ({page}) => {
   await seed(page);
@@ -153,7 +153,7 @@ test("People gallery: high-resolution portraits, birthday-only metadata and empt
   await expect(page.locator(".person-guidance-positive")).toContainText("ceramics");
   await expect(page.locator(".person-guidance-negative")).toContainText("fragrances");
   await expect(page.getByRole("heading",{name:"About"})).toHaveCount(0);
-  await expect(page.locator(".person-ideas .gift-card")).toHaveCount(1);
+  await expect(page.getByRole("region",{name:"Ideas",exact:true}).locator(".gift-card")).toHaveCount(1);
   await page.goto("/#/settings/developer");
   await page.getByRole("button", {name:"Empty",exact:true}).click();
   await page.goto("/#/people");
@@ -225,7 +225,7 @@ test("Variant C profile crops wide portraits to a stable square without stretchi
   const crop=page.getByRole("dialog",{name:"Crop photo"});
   await expect(crop).toBeVisible();
   await crop.getByRole("button",{name:"Use photo"}).click();
-  await page.getByRole("button", { name: "Save person" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await readData(page)).people.find(p => p.id === "p1")?.photo || "")
     .toMatch(/^data:image\/jpeg;base64,/);
   await expect(page.getByRole("dialog", { name: "Edit person" })).toHaveCount(0);
@@ -292,34 +292,33 @@ test("Variant C retains empty and one-sided preferences without blank panels", a
   data.people[0].avoid = "";
   await seed(page, data);
   await page.goto("/#/people/p1");
-  await expect(page.locator(".person-profile-cover")).toBeVisible();
+  // Without a photo the header is a short row, not an empty cover.
+  await expect(page.locator(".person-profile-cover")).toHaveCount(0);
+  expect((await page.locator(".person-compact-header").boundingBox())!.height).toBeLessThan(180);
   await expect(page.locator(".person-profile-panel .person-guidance")).toHaveCount(0);
-  await expect(page.locator(".person-preferences-prompt")).toBeVisible();
-  await expect(page.locator(".person-ideas .gift-card")).toHaveCount(1);
+  await expect(page.getByRole("button",{name:"Add what they like"})).toBeVisible();
+  await expect(page.getByRole("region",{name:"Ideas",exact:true}).locator(".gift-card")).toHaveCount(1);
 });
 
-test("Gifted history shows past purchases and supports full-page edit/delete",async({page})=>{
+test("One feed separates what is in progress from what was given, with edit and delete",async({page})=>{
   const data=fixture();data.events[0].date="2026-11-10";
   data.gifts.push({...data.gifts[0],id:"future-bought",name:"Future present",eventId:"e2",personId:"p1",status:"bought"});
   await seed(page,data);
   await page.goto("/#/people/p1");
-  await page.getByRole("button",{name:"Gifted",exact:true}).click();
-  await expect(page.locator(".person-gift-collection .gift-card")).toHaveCount(1);
-  await expect(page.locator(".person-gift-collection")).toContainText("Scented candle");
-  await expect(page.locator(".person-gift-collection")).toContainText("Anna's birthday");
-  await expect(page.locator(".person-gift-collection button.gift-status-icon")).toHaveCount(0);
-  await page.getByRole("button",{name:"View gift Scented candle"}).click();
+  const given=page.getByRole("region",{name:"Given",exact:true});
+  await expect(given.locator(".gift-card")).toHaveCount(1);
+  await expect(given).toContainText("Scented candle");
+  await expect(given).toContainText("Anna's birthday");
+  await expect(page.getByRole("region",{name:"In progress"})).toContainText("Future present");
+  await given.getByRole("button",{name:"View gift Scented candle"}).click();
   await page.getByRole("dialog",{name:"Gift details"}).getByRole("button",{name:"Edit gift"}).click();
   await expect(page).toHaveURL(/#\/gifts\/g1\/edit$/);
   await expect(page.getByLabel("Gift name",{exact:true})).toHaveValue("Scented candle");
-  page.once("dialog",d=>d.accept());
-  await page.getByRole("button",{name:"Delete gift"}).click();
+  await deleteAndConfirm(page);
   expect((await readData(page)).gifts.some(g=>g.id==="g1")).toBe(false);
   await page.goto("/#/people/p1");
-  await page.getByRole("button",{name:"Gifted",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"No gifted history yet"})).toBeVisible();
-  await page.getByRole("button",{name:"Gift ideas",exact:true}).click();
-  await expect(page.locator(".person-gift-collection .gift-card")).toHaveCount(1);
+  await expect(given).toHaveCount(0);
+  await expect(page.getByRole("region",{name:"Ideas",exact:true}).locator(".gift-card")).toHaveCount(1);
 });
 test("Purchased on the day or for a future occasion is not prematurely Gifted", async ({page}) => {
   const data = fixture();
@@ -327,6 +326,6 @@ test("Purchased on the day or for a future occasion is not prematurely Gifted", 
   data.gifts[1].status = "bought";
   await seed(page,data);
   await page.goto("/#/people/p1");
-  await page.getByRole("button",{name:"Gifted",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"No gifted history yet"})).toBeVisible();
+  await expect(page.getByRole("region",{name:"In progress"}).locator(".gift-card")).toHaveCount(3);
+  await expect(page.getByRole("region",{name:"Given",exact:true})).toHaveCount(0);
 });
