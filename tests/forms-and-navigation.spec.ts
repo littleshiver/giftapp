@@ -15,6 +15,38 @@ test("Back closes the open form instead of leaving the page", async ({ page }) =
   await expect(page).toHaveURL(/#?\/$/);
 });
 
+test("moving on right after closing a sheet is never undone", async ({ page }) => {
+  await seed(page);
+  for (const delay of [0, 1, 2, 4, 8, 16]) {
+    await page.goto("/#/events/e1");
+    await page.getByRole("button", { name: "View gift Scented candle" }).click();
+    await page.getByRole("dialog", { name: "Gift details" }).evaluate((sheet, ms) => {
+      sheet.querySelector<HTMLButtonElement>("button[aria-label=Close]")!.click();
+      setTimeout(() => { location.hash = "#/people/p1"; }, ms);
+    }, delay);
+    await expect(page.locator(".person-detail")).toBeVisible();
+    await page.waitForTimeout(150);
+    await expect(page).toHaveURL(/#\/people\/p1$/);
+  }
+});
+
+test("after a sheet was closed, one Back leaves the page, also after moving on", async ({ page }) => {
+  await seed(page);
+  await page.getByRole("navigation").getByRole("link", { name: "People" }).click();
+  await page.getByRole("link", { name: /Denis/ }).click();
+  await page.getByRole("button", { name: "Edit person" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Events" }).click();
+  await expect(page.locator(".calendar-card")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/people\/p2$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/people$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#?\/$/);
+});
+
 test("Back from a filled form offers a draft, and the draft survives a reload", async ({ page }) => {
   await seed(page);
   await addOwnGift(page, "Denis");
@@ -101,6 +133,7 @@ test("a planned idea is marked where it was saved", async ({ page }) => {
   await page.getByRole("button", { name: "Plan this gift" }).click();
   await expect(page.getByRole("combobox", { name: "Event" })).toHaveValue("e1");
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Gift details" })).toBeVisible();
   await page.goto("/#/ideas");
   await expect(page.locator(".gift-planned-tag")).toHaveText("Planned");
 });
